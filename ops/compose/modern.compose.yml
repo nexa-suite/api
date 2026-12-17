@@ -1,0 +1,336 @@
+name: nexa-modern
+
+services:
+  modern-object-storage-init:
+    image: alpine:3.22
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/usr/local/bin/initialize-local-object-storage.sh"]
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - nexa-modern-object-storage:/objects
+      - ./scripts/initialize-local-object-storage.sh:/usr/local/bin/initialize-local-object-storage.sh:ro
+
+  modern-tenant-credentials:
+    image: alpine:3.22
+    container_name: nexa-modern-tenant-credentials
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/usr/local/bin/project-local-tenant-api-credentials.sh"]
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /run/tenant-credentials-sync:mode=0700
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "test -f /run/tenant-credentials-sync/ready"]
+      interval: 2s
+      timeout: 1s
+      start_period: 2s
+      retries: 5
+    volumes:
+      - type: bind
+        source: ../../.local/tenant-databases
+        target: /source
+        read_only: true
+        bind:
+          create_host_path: false
+      - nexa-modern-tenant-runtime-credentials:/projection
+      - ./scripts/project-local-tenant-api-credentials.sh:/usr/local/bin/project-local-tenant-api-credentials.sh:ro
+
+  modern-postgres:
+    image: postgres:18.4-alpine
+    container_name: nexa-modern-postgres
+    environment:
+      POSTGRES_DB: ${NEXA_MODERN_POSTGRES_DB:?Set NEXA_MODERN_POSTGRES_DB in api/.env.local}
+      POSTGRES_USER: ${NEXA_MODERN_POSTGRES_USER:?Set NEXA_MODERN_POSTGRES_USER in api/.env.local}
+      POSTGRES_PASSWORD: ${NEXA_MODERN_POSTGRES_PASSWORD:?Set NEXA_MODERN_POSTGRES_PASSWORD in api/.env.local}
+    volumes:
+      - nexa-modern-postgres-data:/var/lib/postgresql
+    networks:
+      - modern-data
+    healthcheck:
+      # Avoid reporting the official image's socket-only initialization server as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 20
+
+  modern-api:
+    build:
+      context: ../../../api
+      dockerfile: Dockerfile
+    image: nexa/modern-api:local
+    container_name: nexa-modern-api
+    environment:
+      SPRING_PROFILES_ACTIVE: ${NEXA_MODERN_SPRING_PROFILE:-local,minio}
+      SERVER_PORT: "8080"
+      NEXA_DATABASE_URL: jdbc:postgresql://modern-postgres:5432/${NEXA_MODERN_POSTGRES_DB:?Set NEXA_MODERN_POSTGRES_DB in api/.env.local}
+      NEXA_DATABASE_USERNAME: nexa_runtime
+      NEXA_DATABASE_PASSWORD: ${NEXA_DATABASE_RUNTIME_PASSWORD:?Set NEXA_DATABASE_RUNTIME_PASSWORD in api/.env.local}
+      NEXA_DATABASE_RUNTIME_USERNAME: nexa_runtime
+      NEXA_DATABASE_RUNTIME_PASSWORD: ${NEXA_DATABASE_RUNTIME_PASSWORD:?Set NEXA_DATABASE_RUNTIME_PASSWORD in api/.env.local}
+      NEXA_DATABASE_REQUIRE_LEAST_PRIVILEGE_RUNTIME: "true"
+      NEXA_INTERNAL_OPERATOR_DATABASE_PASSWORD: ${NEXA_INTERNAL_OPERATOR_DATABASE_PASSWORD:?Set NEXA_INTERNAL_OPERATOR_DATABASE_PASSWORD in api/.env.local}
+      NEXA_TENANT_BUSINESS_PURCHASE_REQUEST_ENABLED: ${NEXA_TENANT_BUSINESS_PURCHASE_REQUEST_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_PURCHASE_REQUEST_WALLET_TENDER_ENABLED: ${NEXA_TENANT_BUSINESS_PURCHASE_REQUEST_WALLET_TENDER_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_CATALOG_DETAIL_READ_ENABLED: ${NEXA_TENANT_BUSINESS_CATALOG_DETAIL_READ_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_CATALOG_FAVORITES_ENABLED: ${NEXA_TENANT_BUSINESS_CATALOG_FAVORITES_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_CATALOG_MANAGEMENT_ENABLED: ${NEXA_TENANT_BUSINESS_CATALOG_MANAGEMENT_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_FULFILLMENT_DELIVERY_ENABLED: ${NEXA_TENANT_BUSINESS_FULFILLMENT_DELIVERY_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_WAREHOUSE_OPERATIONS_ENABLED: ${NEXA_TENANT_BUSINESS_WAREHOUSE_OPERATIONS_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_BUYER_WALLET_READ_ENABLED: ${NEXA_TENANT_BUSINESS_BUYER_WALLET_READ_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_BUYER_WALLET_RECHARGE_ENABLED: ${NEXA_TENANT_BUSINESS_BUYER_WALLET_RECHARGE_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_PAYMENTS_ENABLED: ${NEXA_TENANT_BUSINESS_PAYMENTS_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_SUPPORT_SALES_ORDER_READ_ENABLED: ${NEXA_TENANT_BUSINESS_SUPPORT_SALES_ORDER_READ_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_BUSINESS_DOCUMENTS_ENABLED: ${NEXA_TENANT_BUSINESS_BUSINESS_DOCUMENTS_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_BUSINESS_TRACEABILITY_ENABLED: ${NEXA_TENANT_BUSINESS_BUSINESS_TRACEABILITY_ENABLED:-true}
+      NEXA_TENANT_BUSINESS_NOTIFICATIONS_ENABLED: ${NEXA_TENANT_BUSINESS_NOTIFICATIONS_ENABLED:-true}
+      NEXA_BUSINESS_DOCUMENTS_SCOPE_READER_PASSWORD: ${NEXA_BUSINESS_DOCUMENTS_SCOPE_READER_PASSWORD:?Set NEXA_BUSINESS_DOCUMENTS_SCOPE_READER_PASSWORD in api/.env.local}
+      NEXA_WORKSPACE_SCOPE_READER_PASSWORD: ${NEXA_WORKSPACE_SCOPE_READER_PASSWORD:?Set NEXA_WORKSPACE_SCOPE_READER_PASSWORD in api/.env.local}
+      NEXA_DATABASE_MIGRATOR_USERNAME: ${NEXA_DATABASE_MIGRATOR_USERNAME:-nexa_migrator}
+      NEXA_DATABASE_MIGRATOR_PASSWORD: ${NEXA_DATABASE_MIGRATOR_PASSWORD:?Set NEXA_DATABASE_MIGRATOR_PASSWORD in api/.env.local}
+      NEXA_FLYWAY_TARGET: ${NEXA_FLYWAY_TARGET:-}
+      NEXA_FLYWAY_ENABLED: "true"
+      NEXA_OTEL_METRICS_ENABLED: ${NEXA_OTEL_METRICS_ENABLED:-false}
+      NEXA_SECURITY_ISSUER: ${NEXA_SECURITY_ISSUER:-http://localhost:8080}
+      NEXA_SECURITY_AUDIENCE: ${NEXA_SECURITY_AUDIENCE:-nexa-local}
+      NEXA_ACCESS_TOKEN_TTL: ${NEXA_ACCESS_TOKEN_TTL:-PT15M}
+      NEXA_REFRESH_TOKEN_TTL: ${NEXA_REFRESH_TOKEN_TTL:-P30D}
+      NEXA_BCRYPT_STRENGTH: ${NEXA_BCRYPT_STRENGTH:-12}
+      NEXA_ALLOWED_ORIGINS: ${NEXA_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:4300,http://localhost:8000,http://127.0.0.1:4200,http://127.0.0.1:4300,http://127.0.0.1:8000}
+      NEXA_SECURITY_RSA_PUBLIC_KEY: /run/secrets/nexa_access_token_public
+      NEXA_SECURITY_RSA_PRIVATE_KEY: /run/secrets/nexa_access_token_private
+      NEXA_SMTP_HOST: ${NEXA_SMTP_HOST:-modern-mailpit}
+      NEXA_SMTP_PORT: ${NEXA_SMTP_PORT:-1025}
+      NEXA_SMTP_FROM: ${NEXA_SMTP_FROM:-no-reply@nexa.local}
+      NEXA_SMTP_REQUIRED: ${NEXA_SMTP_REQUIRED:-true}
+      NEXA_SMTP_STARTTLS: ${NEXA_SMTP_STARTTLS:-false}
+      NEXA_SMTP_SSL: ${NEXA_SMTP_SSL:-false}
+      SPRING_MAIL_HOST: ${NEXA_SMTP_HOST:-modern-mailpit}
+      SPRING_MAIL_PORT: ${NEXA_SMTP_PORT:-1025}
+      SPRING_MAIL_USERNAME: ${NEXA_SMTP_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${NEXA_SMTP_PASSWORD:-}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: ${NEXA_SMTP_AUTH:-false}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: ${NEXA_SMTP_STARTTLS:-false}
+      NEXA_PASSWORD_RESET_THROTTLE_KEY: ${NEXA_PASSWORD_RESET_THROTTLE_KEY:?Set NEXA_PASSWORD_RESET_THROTTLE_KEY in api/.env.local}
+      NEXA_NOTIFICATION_OUTBOX_KEY: ${NEXA_NOTIFICATION_OUTBOX_KEY:?Set NEXA_NOTIFICATION_OUTBOX_KEY in api/.env.local}
+      NEXA_SYSTEM_OPERATOR_TOKEN: ${NEXA_SYSTEM_OPERATOR_TOKEN:?Set NEXA_SYSTEM_OPERATOR_TOKEN in api/.env.local}
+      NEXA_INTERNAL_OPERATOR_ALLOWLIST: ${NEXA_INTERNAL_OPERATOR_ALLOWLIST:-}
+      NEXA_DEV_BOOTSTRAP_ENABLED: ${NEXA_DEV_BOOTSTRAP_ENABLED:-false}
+      NEXA_DEV_DEMO_PASSWORD: ${NEXA_DEV_DEMO_PASSWORD:-}
+      NEXA_DEV_TENANT_NAME: ${NEXA_DEV_TENANT_NAME:-}
+      NEXA_DEV_TENANT_SLUG: ${NEXA_DEV_TENANT_SLUG:-}
+      NEXA_DEV_WORKSPACE_NAME: ${NEXA_DEV_WORKSPACE_NAME:-}
+      NEXA_DEV_WORKSPACE_SLUG: ${NEXA_DEV_WORKSPACE_SLUG:-}
+      NEXA_DEV_OWNER_EMAIL: ${NEXA_DEV_OWNER_EMAIL:-}
+      NEXA_DEV_OWNER_PASSWORD: ${NEXA_DEV_OWNER_PASSWORD:-}
+      NEXA_DEV_TENANT_ADMIN_EMAIL: ${NEXA_DEV_TENANT_ADMIN_EMAIL:-}
+      NEXA_DEV_TENANT_ADMIN_PASSWORD: ${NEXA_DEV_TENANT_ADMIN_PASSWORD:-}
+      NEXA_DEV_BOM_EMAIL: ${NEXA_DEV_BOM_EMAIL:-}
+      NEXA_DEV_BOM_PASSWORD: ${NEXA_DEV_BOM_PASSWORD:-}
+      NEXA_DEV_SALES_EMAIL: ${NEXA_DEV_SALES_EMAIL:-}
+      NEXA_DEV_SALES_PASSWORD: ${NEXA_DEV_SALES_PASSWORD:-}
+      NEXA_DEV_WAREHOUSE_EMAIL: ${NEXA_DEV_WAREHOUSE_EMAIL:-}
+      NEXA_DEV_WAREHOUSE_PASSWORD: ${NEXA_DEV_WAREHOUSE_PASSWORD:-}
+      NEXA_DEV_LOGISTICS_EMAIL: ${NEXA_DEV_LOGISTICS_EMAIL:-}
+      NEXA_DEV_LOGISTICS_PASSWORD: ${NEXA_DEV_LOGISTICS_PASSWORD:-}
+      NEXA_DEV_DISPATCH_EMAIL: ${NEXA_DEV_DISPATCH_EMAIL:-}
+      NEXA_DEV_DISPATCH_PASSWORD: ${NEXA_DEV_DISPATCH_PASSWORD:-}
+      NEXA_DEV_DRIVER_EMAIL: ${NEXA_DEV_DRIVER_EMAIL:-}
+      NEXA_DEV_DRIVER_PASSWORD: ${NEXA_DEV_DRIVER_PASSWORD:-}
+      NEXA_DEV_BUYER_EMAIL: ${NEXA_DEV_BUYER_EMAIL:-}
+      NEXA_DEV_BUYER_PASSWORD: ${NEXA_DEV_BUYER_PASSWORD:-}
+      NEXA_PAYMENTS_PROVIDER: ${NEXA_PAYMENTS_PROVIDER:-deterministic}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_local_service_foundation}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-pk_test_local_foundation}
+      NEXA_STRIPE_API_BASE_URL: ${NEXA_STRIPE_API_BASE_URL:-}
+      NEXA_OBJECT_STORAGE_ROOT: /app/.local-object-storage
+      NEXA_OBJECT_STORAGE_ENDPOINT: http://modern-minio:9000
+      NEXA_OBJECT_STORAGE_BUCKET: ${NEXA_OBJECT_STORAGE_BUCKET:-nexa-private}
+      NEXA_OBJECT_STORAGE_ACCESS_KEY: ${NEXA_MINIO_ROOT_USER:?Set NEXA_MINIO_ROOT_USER in api/.env.local}
+      NEXA_OBJECT_STORAGE_SECRET_KEY: ${NEXA_MINIO_ROOT_PASSWORD:?Set NEXA_MINIO_ROOT_PASSWORD in api/.env.local}
+      NEXA_OBJECT_STORAGE_REGION: ${NEXA_OBJECT_STORAGE_REGION:-us-east-1}
+      NEXA_CLAMAV_HOST: ${NEXA_CLAMAV_HOST:-modern-clamav}
+      NEXA_CLAMAV_PORT: ${NEXA_CLAMAV_PORT:-3310}
+      NEXA_TENANT_BUSINESS_LOCAL_CREDENTIALS_DIRECTORY: /run/secrets/tenant-databases
+    volumes:
+      - ../../.local-keys/access-token-public.pem:/run/secrets/nexa_access_token_public:ro
+      - ../../.local-keys/access-token-private.pem:/run/secrets/nexa_access_token_private:ro
+      - nexa-modern-tenant-runtime-credentials:/run/secrets/tenant-databases:ro
+      - nexa-modern-object-storage:/app/.local-object-storage
+    depends_on:
+      modern-object-storage-init:
+        condition: service_completed_successfully
+      modern-postgres:
+        condition: service_healthy
+      modern-tenant-credentials:
+        condition: service_healthy
+      modern-mailpit:
+        condition: service_healthy
+      modern-clamav:
+        condition: service_healthy
+      modern-stripe-mock:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      modern-edge:
+        aliases: [api]
+      modern-data:
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/nexa-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  modern-mailpit:
+    image: axllent/mailpit:v1.26.0
+    container_name: nexa-modern-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - modern-edge
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1:8025/"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 12
+
+  modern-minio:
+    image: nexa/minio-community:RELEASE.2025-10-15T17-29-55Z
+    build:
+      context: ./minio-community
+      dockerfile: Dockerfile
+    container_name: nexa-modern-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${NEXA_MINIO_ROOT_USER:?Set NEXA_MINIO_ROOT_USER in api/.env.local}
+      MINIO_ROOT_PASSWORD: ${NEXA_MINIO_ROOT_PASSWORD:?Set NEXA_MINIO_ROOT_PASSWORD in api/.env.local}
+    volumes:
+      - nexa-modern-minio-data:/data
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    networks:
+      - modern-edge
+      - modern-data
+    healthcheck:
+      test: ["CMD-SHELL", "mc alias set local http://127.0.0.1:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null 2>&1 && mc mb --ignore-existing local/${NEXA_OBJECT_STORAGE_BUCKET:-nexa-private} >/dev/null 2>&1 && mc ready local"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 20
+
+  modern-clamav:
+    image: clamav/clamav-debian:1.4.7
+    container_name: nexa-modern-clamav
+    ports:
+      - "127.0.0.1:3310:3310"
+    networks:
+      - modern-data
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 1 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 45s
+      retries: 18
+
+  modern-stripe-mock:
+    image: wiremock/wiremock:3.13.1
+    container_name: nexa-modern-stripe-mock
+    command: ["--global-response-templating"]
+    volumes:
+      - ./stripe-mock/mappings:/home/wiremock/mappings:ro
+    ports:
+      - "127.0.0.1:12111:8080"
+    networks:
+      - modern-edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --output-document=/dev/null http://127.0.0.1:8080/__admin/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 18
+
+  modern-platform:
+    build:
+      context: ../../../web-clients
+      dockerfile: apps/platform/Dockerfile
+    image: nexa/modern-platform:local
+    container_name: nexa-modern-platform
+    environment:
+      NEXA_PLATFORM_API_BASE_URL: ${NEXA_PLATFORM_API_BASE_URL:-http://localhost:8080/api/v1}
+    depends_on:
+      modern-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4200:80"
+    networks:
+      - modern-edge
+
+  modern-portal:
+    build:
+      context: ../../../web-clients
+      dockerfile: apps/portal/Dockerfile
+    image: nexa/modern-portal:local
+    container_name: nexa-modern-portal
+    environment:
+      NEXA_PORTAL_API_BASE_URL: ${NEXA_PORTAL_API_BASE_URL:-http://localhost:8080/api/v1}
+      NEXA_PORTAL_STRIPE_PUBLISHABLE_KEY: ${NEXA_PORTAL_STRIPE_PUBLISHABLE_KEY:-}
+    depends_on:
+      modern-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4300:80"
+    networks:
+      - modern-edge
+
+  modern-jaeger:
+    profiles: [observability]
+    image: jaegertracing/all-in-one:1.76.0
+    container_name: nexa-modern-jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
+    networks:
+      - modern-edge
+
+  modern-otel-collector:
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:0.132.0
+    container_name: nexa-modern-otel-collector
+    command: ["--config=/etc/otelcol-contrib/config.yml"]
+    volumes:
+      - ./otel-collector-config.yml:/etc/otelcol-contrib/config.yml:ro
+    depends_on:
+      modern-jaeger:
+        condition: service_started
+    networks:
+      - modern-edge
+
+networks:
+  modern-edge:
+    name: nexa-modern-edge
+  modern-data:
+    name: nexa-modern-data
+
+volumes:
+  nexa-modern-tenant-runtime-credentials:
+    name: nexa-modern-tenant-runtime-credentials
+  nexa-modern-postgres-data:
+    name: nexa-modern-postgres-data
+  nexa-modern-object-storage:
+    name: nexa-modern-object-storage
+  nexa-modern-minio-data:
+    name: nexa-modern-minio-data

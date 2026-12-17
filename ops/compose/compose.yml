@@ -1,0 +1,207 @@
+name: nexa
+
+services:
+  modern-postgres:
+    profiles: [modern]
+    image: postgres:18.4-alpine
+    container_name: nexa-modern-postgres
+    environment:
+      POSTGRES_DB: ${NEXA_MODERN_POSTGRES_DB:?Set NEXA_MODERN_POSTGRES_DB in .env.local}
+      POSTGRES_USER: ${NEXA_MODERN_POSTGRES_USER:?Set NEXA_MODERN_POSTGRES_USER in .env.local}
+      POSTGRES_PASSWORD: ${NEXA_MODERN_POSTGRES_PASSWORD:?Set NEXA_MODERN_POSTGRES_PASSWORD in .env.local}
+    volumes:
+      - nexa-modern-postgres-data:/var/lib/postgresql/data
+    networks: [modern-data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 20
+
+  modern-api:
+    profiles: [modern]
+    build:
+      context: ../../../api
+      dockerfile: Dockerfile
+    image: nexa/modern-api:local
+    container_name: nexa-modern-api
+    environment:
+      SPRING_PROFILES_ACTIVE: ${NEXA_MODERN_SPRING_PROFILE:-local}
+      SERVER_PORT: "8080"
+      NEXA_DATABASE_URL: jdbc:postgresql://modern-postgres:5432/${NEXA_MODERN_POSTGRES_DB:?Set NEXA_MODERN_POSTGRES_DB in .env.local}
+      NEXA_DATABASE_USERNAME: ${NEXA_MODERN_POSTGRES_USER:?Set NEXA_MODERN_POSTGRES_USER in .env.local}
+      NEXA_DATABASE_PASSWORD: ${NEXA_MODERN_POSTGRES_PASSWORD:?Set NEXA_MODERN_POSTGRES_PASSWORD in .env.local}
+      NEXA_FLYWAY_ENABLED: "true"
+      NEXA_DEV_BOOTSTRAP_ENABLED: ${NEXA_DEV_BOOTSTRAP_ENABLED:-false}
+      NEXA_SECURITY_RSA_PUBLIC_KEY: /run/secrets/nexa_access_token_public
+      NEXA_SECURITY_RSA_PRIVATE_KEY: /run/secrets/nexa_access_token_private
+      NEXA_SMTP_HOST: ${NEXA_SMTP_HOST:-modern-mailpit}
+      NEXA_SMTP_PORT: ${NEXA_SMTP_PORT:-1025}
+      NEXA_SMTP_FROM: ${NEXA_SMTP_FROM:-no-reply@nexa.local}
+      NEXA_SMTP_REQUIRED: ${NEXA_SMTP_REQUIRED:-true}
+    volumes:
+      - ${NEXA_SECURITY_RSA_PUBLIC_KEY_FILE:-../../.local-keys/access-token-public.pem}:/run/secrets/nexa_access_token_public:ro
+      - ${NEXA_SECURITY_RSA_PRIVATE_KEY_FILE:-../../.local-keys/access-token-private.pem}:/run/secrets/nexa_access_token_private:ro
+    depends_on:
+      modern-postgres:
+        condition: service_healthy
+      modern-mailpit:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      modern-edge:
+        aliases: [api]
+      modern-data:
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/nexa-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  modern-mailpit:
+    profiles: [modern]
+    image: axllent/mailpit:v1.26.0
+    container_name: nexa-modern-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [modern-edge]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1:8025/"]
+      interval: 5s
+      timeout: 3s
+      start_period: 5s
+      retries: 12
+
+  modern-platform:
+    profiles: [modern]
+    build:
+      context: ../../../web-clients
+      dockerfile: apps/platform/Dockerfile
+    image: nexa/modern-platform:local
+    container_name: nexa-modern-platform
+    environment:
+      NEXA_PLATFORM_API_BASE_URL: ${NEXA_PLATFORM_API_BASE_URL:-http://localhost:8080/api/v1}
+    depends_on:
+      modern-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4200:80"
+    networks: [modern-edge]
+
+  modern-portal:
+    profiles: [modern]
+    build:
+      context: ../../../web-clients
+      dockerfile: apps/portal/Dockerfile
+    image: nexa/modern-portal:local
+    container_name: nexa-modern-portal
+    environment:
+      NEXA_PORTAL_API_BASE_URL: ${NEXA_PORTAL_API_BASE_URL:-http://localhost:8080/api/v1}
+      NEXA_PORTAL_STRIPE_PUBLISHABLE_KEY: ${NEXA_PORTAL_STRIPE_PUBLISHABLE_KEY:-}
+    depends_on:
+      modern-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4300:80"
+    networks: [modern-edge]
+
+  legacy-postgres:
+    profiles: [legacy]
+    image: postgres:16-alpine
+    container_name: nexa-legacy-postgres
+    environment:
+      POSTGRES_DB: ${NEXA_LEGACY_POSTGRES_DB:-nexa_platform_db}
+      POSTGRES_USER: ${NEXA_LEGACY_POSTGRES_USER:-nexa}
+      POSTGRES_PASSWORD: ${NEXA_POSTGRES_PASSWORD:?Set NEXA_POSTGRES_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - nexa-legacy-postgres-data:/var/lib/postgresql/data
+    networks: [legacy]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 20
+
+  legacy-api:
+    profiles: [legacy]
+    build:
+      context: ../../../api-asp
+      dockerfile: Dockerfile
+    image: nexa/legacy-api:local
+    container_name: nexa-legacy-api
+    depends_on:
+      legacy-postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: >-
+        Host=legacy-postgres;Port=5432;Database=${NEXA_LEGACY_POSTGRES_DB:-nexa_platform_db};Username=${NEXA_LEGACY_POSTGRES_USER:-nexa};Password=${NEXA_POSTGRES_PASSWORD:?Set NEXA_POSTGRES_PASSWORD in .env.local};SSL Mode=Disable
+      NEXA_JWT_SECRET: ${NEXA_SECURITY_JWT_SIGNING_KEY:?Set NEXA_SECURITY_JWT_SIGNING_KEY in .env.local}
+      NEXA_JWT_ISSUER: nexa-platform
+      NEXA_JWT_AUDIENCE: nexa-webapp
+      APPLY_MIGRATIONS_ON_STARTUP: "true"
+      SEED_DATA__ENABLED: "true"
+      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:5174
+    ports:
+      - "127.0.0.1:5068:8080"
+    networks: [legacy]
+
+  legacy-platform:
+    profiles: [legacy]
+    build:
+      context: ../../../platform-vue
+      dockerfile: Dockerfile
+    image: nexa/legacy-platform:local
+    container_name: nexa-legacy-platform
+    depends_on:
+      legacy-api:
+        condition: service_started
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+    environment:
+      VITE_DEV_PROXY_TARGET: http://legacy-api:8080
+      VITE_NEXA_API_BASE_URL: http://localhost:5068/api/v1
+      VITE_SERVER_OPEN: "false"
+    ports:
+      - "127.0.0.1:5173:5173"
+    networks: [legacy]
+
+  legacy-portal:
+    profiles: [legacy]
+    build:
+      context: ../../../portal-vue
+      dockerfile: Dockerfile
+    image: nexa/legacy-portal:local
+    container_name: nexa-legacy-portal
+    depends_on:
+      legacy-api:
+        condition: service_started
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5174"]
+    environment:
+      VITE_DEV_PROXY_TARGET: http://legacy-api:8080
+      VITE_NEXA_API_BASE_URL: http://localhost:5068/api/v1
+      VITE_SERVER_OPEN: "false"
+    ports:
+      - "127.0.0.1:5174:5174"
+    networks: [legacy]
+
+networks:
+  modern-edge:
+    name: nexa-modern-edge
+  modern-data:
+    name: nexa-modern-data
+    internal: true
+  legacy:
+    name: nexa-legacy-network
+
+volumes:
+  nexa-modern-postgres-data:
+    name: nexa-modern-postgres-data
+  nexa-legacy-postgres-data:
+    name: nexa-legacy-postgres-data

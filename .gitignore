@@ -1,0 +1,60 @@
+HELP.md
+target/
+node_modules/
+dist/
+.angular/
+coverage/
+.env.local
+.local-keys/
+.local-object-storage/
+/.local/
+*.pem
+.DS_Store
+._*
+__MACOSX/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+# Local git worktrees
+.worktrees/
+playwright-report/
+test-results/
+
+# Local environment overrides
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Python tooling caches
+__pycache__/
+*.py[cod]

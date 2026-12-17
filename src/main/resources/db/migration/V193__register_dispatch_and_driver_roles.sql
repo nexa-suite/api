@@ -1,0 +1,1 @@
+SELECT tenant_management.apply_v193_dispatch_driver_roles();

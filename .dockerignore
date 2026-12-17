@@ -1,0 +1,16 @@
+.git/
+.github/
+target/
+.mvn/wrapper/maven-wrapper.jar
+*.log
+.env
+.env.*
+!.env.example
+.local-keys/
+.local-object-storage/
+.local/
+access-token-public.pem
+access-token-private.pem
+*.iml
+.idea/
+.vscode/

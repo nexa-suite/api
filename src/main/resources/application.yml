@@ -1,0 +1,128 @@
+spring:
+  application:
+    name: nexa-api
+    version: ${NEXA_API_VERSION:${nexa.api.version:unknown}}
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  mail:
+    host: ${NEXA_SMTP_HOST:}
+    port: ${NEXA_SMTP_PORT:1025}
+    username: ${NEXA_SMTP_USERNAME:}
+    password: ${NEXA_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${NEXA_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${NEXA_SMTP_STARTTLS:false}
+      mail.smtp.starttls.required: ${NEXA_SMTP_STARTTLS:false}
+      mail.smtp.ssl.enable: ${NEXA_SMTP_SSL:false}
+      mail.smtp.ssl.checkserveridentity: true
+      mail.smtps.ssl.checkserveridentity: true
+      mail.smtp.connectiontimeout: ${NEXA_SMTP_CONNECTION_TIMEOUT_MS:5000}
+      mail.smtp.timeout: ${NEXA_SMTP_TIMEOUT_MS:5000}
+      mail.smtp.writetimeout: ${NEXA_SMTP_WRITE_TIMEOUT_MS:5000}
+  datasource:
+    url: ${NEXA_DATABASE_URL:jdbc:postgresql://localhost:5432/nexa}
+    username: ${NEXA_DATABASE_RUNTIME_USERNAME:${NEXA_DATABASE_USERNAME:nexa}}
+    password: ${NEXA_DATABASE_RUNTIME_PASSWORD:${NEXA_DATABASE_PASSWORD:}}
+    hikari:
+      maximum-pool-size: ${NEXA_DATABASE_POOL_MAX:20}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: ${NEXA_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+  health:
+    db:
+      enabled: true
+    diskspace:
+      enabled: true
+
+info:
+  application:
+    name: Nexa API
+    status: backend-v1-implementation-freeze
+
+nexa:
+  database:
+    require-least-privilege-runtime: ${NEXA_DATABASE_REQUIRE_LEAST_PRIVILEGE_RUNTIME:true}
+    workspace-scope-reader:
+      maximum-pool-size: ${NEXA_WORKSPACE_SCOPE_READER_POOL_MAX:2}
+    internal-operator:
+      maximum-pool-size: ${NEXA_INTERNAL_OPERATOR_DATABASE_POOL_MAX:2}
+  mobile:
+    delivery-handoff-ttl: ${NEXA_MOBILE_DELIVERY_HANDOFF_TTL:PT10M}
+  security:
+    issuer: ${NEXA_SECURITY_ISSUER:}
+    audience: ${NEXA_SECURITY_AUDIENCE:}
+    rsa-public-key: ${NEXA_SECURITY_RSA_PUBLIC_KEY:}
+    rsa-private-key: ${NEXA_SECURITY_RSA_PRIVATE_KEY:}
+    allowed-origins: ${NEXA_SECURITY_ALLOWED_ORIGINS:}
+    requests-per-second: ${NEXA_SECURITY_REQUESTS_PER_SECOND:600}
+    refresh-cookie-secure: ${NEXA_REFRESH_COOKIE_SECURE:true}
+    smtp:
+      host: ${NEXA_SMTP_HOST:}
+      port: ${NEXA_SMTP_PORT:1025}
+      from: ${NEXA_SMTP_FROM:no-reply@nexa.local}
+      timeout: ${NEXA_SMTP_TIMEOUT:PT5S}
+      required: ${NEXA_SMTP_REQUIRED:false}
+    reset:
+      platform-url: ${NEXA_PLATFORM_RESET_URL:http://localhost:4200/reset-password}
+      portal-url: ${NEXA_PORTAL_RESET_URL:http://localhost:4300/reset-password}
+      platform-native-url: ${NEXA_PLATFORM_NATIVE_RESET_URL:}
+      portal-native-url: ${NEXA_PORTAL_NATIVE_RESET_URL:}
+      throttle-key: ${NEXA_PASSWORD_RESET_THROTTLE_KEY:}
+    system-operator-token: ${NEXA_SYSTEM_OPERATOR_TOKEN:}
+    notification-outbox-key: ${NEXA_NOTIFICATION_OUTBOX_KEY:}
+    notification-outbox-key-version: ${NEXA_NOTIFICATION_OUTBOX_KEY_VERSION:v1}
+    notification-outbox-previous-keys: ${NEXA_NOTIFICATION_OUTBOX_PREVIOUS_KEYS:}
+  payments:
+    provider: ${NEXA_PAYMENTS_PROVIDER:disabled}
+    secret-key: ${STRIPE_SECRET_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    publishable-key: ${STRIPE_PUBLISHABLE_KEY:}
+    connect-timeout-ms: ${NEXA_STRIPE_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${NEXA_STRIPE_READ_TIMEOUT_MS:10000}
+    max-network-retries: ${NEXA_STRIPE_MAX_NETWORK_RETRIES:0}
+  clamav:
+    mode: ${NEXA_CLAMAV_MODE:network}
+    host: ${NEXA_CLAMAV_HOST:}
+    port: ${NEXA_CLAMAV_PORT:3310}
+    connect-timeout-ms: ${NEXA_CLAMAV_CONNECT_TIMEOUT_MS:3000}
+    read-timeout-ms: ${NEXA_CLAMAV_READ_TIMEOUT_MS:10000}
+  object-storage:
+    root: ${NEXA_OBJECT_STORAGE_ROOT:}
+    endpoint: ${NEXA_OBJECT_STORAGE_ENDPOINT:}
+    bucket: ${NEXA_OBJECT_STORAGE_BUCKET:}
+    access-key: ${NEXA_OBJECT_STORAGE_ACCESS_KEY:}
+    secret-key: ${NEXA_OBJECT_STORAGE_SECRET_KEY:}
+    region: ${NEXA_OBJECT_STORAGE_REGION:}
+    timeout-ms: ${NEXA_OBJECT_STORAGE_TIMEOUT_MS:5000}
+  maps:
+    provider: ${NEXA_MAPS_PROVIDER:local}
+    google:
+      api-key: ${NEXA_MAPS_GOOGLE_API_KEY:}
+      routes-base-url: ${NEXA_MAPS_GOOGLE_ROUTES_BASE_URL:https://routes.googleapis.com}
+      timeout-ms: ${NEXA_MAPS_GOOGLE_TIMEOUT_MS:10000}
+  swagger:
+    enabled: ${NEXA_SWAGGER_ENABLED:false}
+
+springdoc:
+  api-docs:
+    enabled: ${NEXA_SWAGGER_ENABLED:${SPRINGDOC_API_DOCS_ENABLED:false}}
+  swagger-ui:
+    enabled: ${NEXA_SWAGGER_ENABLED:${SPRINGDOC_SWAGGER_UI_ENABLED:false}}
