@@ -41,7 +41,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 		"nexa.security.reset.throttle-key=integration-reset-throttle-key-012345678901234567890123456789",
 		"nexa.security.notification-outbox-key=integration-notification-outbox-key-012345678901234567890123456789",
 		"nexa.security.system-operator-token=integration-system-operator-token-0123456789-abcdefghijklmnopqrstuvwxyz",
-		"nexa.scheduling.enabled=false"
+		"nexa.scheduling.enabled=false",
+		"spring.modulith.moments.enabled=false"
 })
 @Testcontainers(disabledWithoutDocker = true)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
