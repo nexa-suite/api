@@ -103,5 +103,9 @@ V62 forces parent-derived scope for seven event and history records, retains
 native parent references and preserves scoped sequence uniqueness and worker
 insert grants. The sales order event idempotent write resolves the scoped
 parent before inserting the physical record.
+V63 forces parent-derived scope for delivery attempt lines, continuation lines
+and delivery events. Optional fulfillment references require matching scope,
+arrival events require the current assigned attempt, and the traceability
+worker retains scoped reads of the two line records.
 
 `RlsRuntimeDatabaseIsolationIT` verifies missing scope, wrong tenant, wrong workspace, guessed foreign UUID, pooled-connection cleanup, stale claim fencing, and non-owner/non-BYPASSRLS runtime identity when PostgreSQL is available. `ModernPostgresMigrationTests` verifies the v0.16 forced-policy inventory, `USING`, `WITH CHECK`, lease columns, financial snapshots, and fresh PostgreSQL 18 construction. V91 temporarily removes `FORCE` only for its owner-controlled transactional compatibility backfill, then restores it before commit; this requires real PostgreSQL execution for certification.

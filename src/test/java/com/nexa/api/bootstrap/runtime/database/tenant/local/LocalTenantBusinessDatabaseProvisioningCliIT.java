@@ -159,6 +159,9 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		var delivery = DeliveryAcceptanceEvidenceFixture.seed(admin, tenantId, workspaceId, firstAccountId, firstBuyerMembershipId);
 		var otherDelivery = DeliveryAcceptanceEvidenceFixture.seed(admin, tenantId, secondWorkspaceId, secondAccountId,
 				secondBuyerMembershipId);
+		seedDeliveryLinesAndEvents(admin, delivery, returns);
+		seedDeliveryLinesAndEvents(admin, otherDelivery, otherReturns);
+		var legacyDeliveryLines = deliveryLinesAndEvents(admin);
 		var legacyDeliveryEvidence = deliveryEvidence(admin);
 		migrateTenantDatabaseTo(jdbcUrl, "55");
 		seedCatalogAndDocuments(admin, returns, firstAccountId, firstBuyerMembershipId, "12.3456");
@@ -203,6 +206,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertDeliveryReturnScope(jdbcUrl, tenantId, workspaceId, secondWorkspaceId, returns, otherReturns);
 		assertMigratedInventoryLot(jdbcUrl, admin, returns, otherReturns);
 		assertThat(deliveryEvidence(admin)).isEqualTo(legacyDeliveryEvidence);
+		assertThat(deliveryLinesAndEvents(admin)).isEqualTo(legacyDeliveryLines);
+		assertDeliveryLineScope(jdbcUrl, admin, delivery, otherDelivery);
 		assertMigratedDeliveryEvidence(jdbcUrl, admin, delivery, otherDelivery);
 		assertThat(catalogAndDocuments(admin)).isEqualTo(legacyCatalogAndDocuments);
 		assertCatalogAndDocumentScope(jdbcUrl, admin, returns, otherReturns);
@@ -224,7 +229,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				"catalog_management.promotion_rule_record", "sales.purchase_request_event_record",
 				"sales.sales_order_event_record", "logistics.dispatch_event_record", "logistics.fulfillment_event_record",
 				"warehouse.physical_allocation_event_record", "warehouse.inventory_transfer_history_record",
-				"logistics.delivery_load_event_record"));
+				"logistics.delivery_load_event_record", "logistics.delivery_attempt_line_record",
+				"logistics.continuation_delivery_line_record", "logistics.delivery_event_record"));
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.verify(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity, credentialReference))
 				.doesNotThrowAnyException();
@@ -250,6 +256,88 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 					INSERT INTO warehouse.physical_allocation_event (id,tenant_id,workspace_id,physical_allocation_id,event_type,actor_membership_id,occurred_at)
 					VALUES (?,?,?,?,'CONSUMED',?,now())
 					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("allocation"), ids.get("actor")));
+		}
+	}
+
+	private static void seedDeliveryLinesAndEvents(JdbcTemplate admin, Map<String, UUID> delivery,
+			Map<String, UUID> inventory) {
+		for (String key : Set.of("fulfillment", "fulfillmentLine", "attemptLine", "continuation", "continuationLine", "event")) {
+			delivery.put(key, UUID.randomUUID());
+		}
+		var args = new HashMap<>(delivery);
+		args.put("allocation", inventory.get("allocation"));
+		args.put("sku", inventory.get("sku"));
+		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
+		sql.update("""
+				INSERT INTO logistics.fulfillment
+				    (id,tenant_id,workspace_id,sales_order_id,physical_allocation_id,status,planned_at,created_at,updated_at,actor_membership_id)
+				VALUES (:fulfillment,:tenant,:workspace,:order,:allocation,'COMPLETED',now(),now(),now(),:issuer)
+				""", args);
+		sql.update("""
+				INSERT INTO logistics.fulfillment_line
+				    (id,tenant_id,workspace_id,fulfillment_id,sku_id,physical_allocation_id,catalog_item_id,ordered_quantity,unit,created_at)
+				VALUES (:fulfillmentLine,:tenant,:workspace,:fulfillment,:sku,:allocation,'FIXTURE-V63',5,'UNIT',now())
+				""", args);
+		sql.update("""
+				INSERT INTO logistics.delivery_attempt_line
+				    (id,tenant_id,workspace_id,delivery_attempt_id,catalog_item_id,quantity,unit,created_at,
+				     fulfillment_line_id,sku_id,attempted_quantity,received_quantity)
+				VALUES (:attemptLine,:tenant,:workspace,:terminal,'FIXTURE-V63',5,'UNIT',now(),:fulfillmentLine,:sku,5,1.2500)
+				""", args);
+		sql.update("""
+				INSERT INTO logistics.continuation_delivery
+				    (id,tenant_id,workspace_id,source_delivery_id,sales_order_id,client_account_id,status,created_at,updated_at)
+				VALUES (:continuation,:tenant,:workspace,:delivery,:order,:account,'OPEN',now(),now())
+				""", args);
+		sql.update("""
+				INSERT INTO logistics.continuation_delivery_line
+				    (id,tenant_id,workspace_id,continuation_delivery_id,catalog_item_id,quantity,unit,created_at,fulfillment_line_id,sku_id)
+				VALUES (:continuationLine,:tenant,:workspace,:continuation,'FIXTURE-V63',3.7500,'UNIT',now(),:fulfillmentLine,:sku)
+				""", args);
+		sql.update("""
+				INSERT INTO logistics.delivery_event
+				    (id,tenant_id,workspace_id,delivery_id,event_type,actor_membership_id,reason,occurred_at,attempt_id)
+				VALUES (:event,:tenant,:workspace,:delivery,'DELIVERED',:issuer,'Historical event',now(),:terminal)
+				""", args);
+	}
+
+	private static Map<String, java.util.List<Map<String, Object>>> deliveryLinesAndEvents(JdbcTemplate jdbc) {
+		return Map.of("attemptLines", jdbc.queryForList("SELECT * FROM logistics.delivery_attempt_line ORDER BY id"),
+				"continuationLines", jdbc.queryForList("SELECT * FROM logistics.continuation_delivery_line ORDER BY id"),
+				"events", jdbc.queryForList("SELECT * FROM logistics.delivery_event ORDER BY id"));
+	}
+
+	private static void assertDeliveryLineScope(String jdbcUrl, JdbcTemplate admin, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		assertSqlState("23503", () -> admin.update("""
+				INSERT INTO logistics.delivery_attempt_line_record
+				    (id,delivery_attempt_id,catalog_item_id,quantity,unit,created_at,fulfillment_line_id)
+				VALUES (?,?, 'CROSS-WORKSPACE',1,'UNIT',now(),?)
+				""", UUID.randomUUID(), ids.get("terminal"), other.get("fulfillmentLine")));
+		assertSqlState("23503", () -> admin.update("""
+				INSERT INTO logistics.continuation_delivery_line_record
+				    (id,continuation_delivery_id,catalog_item_id,quantity,unit,created_at,fulfillment_line_id)
+				VALUES (?,?, 'CROSS-WORKSPACE',1,'UNIT',now(),?)
+				""", UUID.randomUUID(), ids.get("continuation"), other.get("fulfillmentLine")));
+		assertSqlState("23505", () -> admin.update("""
+				INSERT INTO logistics.delivery_attempt_line_record
+				    (id,delivery_attempt_id,catalog_item_id,quantity,unit,created_at)
+				VALUES (?,?, 'FIXTURE-V63',1,'UNIT',now())
+				""", UUID.randomUUID(), ids.get("terminal")));
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM logistics.delivery_attempt_line", UUID.class)).isEmpty();
+			assertThat(scoped.queryForList("SELECT id FROM logistics.continuation_delivery_line", UUID.class)).isEmpty();
+			assertThat(scoped.queryForList("SELECT id FROM logistics.delivery_event", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM logistics.delivery_attempt_line", UUID.class)).containsExactly(ids.get("attemptLine"));
+			assertThat(scoped.queryForList("SELECT id FROM logistics.continuation_delivery_line", UUID.class)).containsExactly(ids.get("continuationLine"));
+			assertThat(scoped.queryForList("SELECT id FROM logistics.delivery_event", UUID.class)).containsExactly(ids.get("event"));
+			assertSqlState("23503", () -> scoped.update("""
+					INSERT INTO logistics.delivery_event(id,tenant_id,workspace_id,delivery_id,event_type,actor_membership_id,occurred_at)
+					VALUES (?,?,?,?,'DELIVERED',?,now())
+					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("delivery"), ids.get("issuer")));
 		}
 	}
 

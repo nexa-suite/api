@@ -9,7 +9,6 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.images.builder.Transferable;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -191,7 +190,10 @@ class TenantMinioObjectStorageIsolationIT {
                 ]}
                 """.formatted(bucket, bucket, bucket, bucket);
         String file = "/tmp/" + bucket + ".json";
-        MINIO.copyFileToContainer(Transferable.of(policy.getBytes(StandardCharsets.UTF_8), 0600), file);
+        // Write as the rootless provider user so the private policy is readable by mc.
+        var created = MINIO.execInContainer("sh", "-ec", "umask 077; printf '%s' \"$1\" > \"$2\"",
+                "sh", policy, file);
+        assertThat(created.getExitCode()).as("Disposable storage policy creation").isZero();
         mc("admin", "policy", "create", "fixture", bucket, file);
         mc("admin", "policy", "attach", "fixture", bucket, "--user", user);
     }

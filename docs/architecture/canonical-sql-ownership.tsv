@@ -60,12 +60,15 @@ logistics.buyer_receipt_record	BC06	db/tenant-migration/V55__normalize_delivery_
 logistics.command_idempotency	SHARED_TECHNICAL	V18__create_logistics_dispatch.sql:72 CREATE TABLE; explicit shared technical idempotency table.
 logistics.continuation_delivery	BC06	V79__add_delivery_attempts_and_continuations.sql:54 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.continuation_delivery_line	BC06	V79__add_delivery_attempts_and_continuations.sql:77 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.continuation_delivery_line_record	BC06	db/tenant-migration/V63__normalize_delivery_line_and_event_scope.sql:62 RENAME TO; owning delivery aggregate scope.
 logistics.delivery	BC06	V91__fulfillment_financial_completion.sql:448 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.delivery_assignment	BC06	V91__fulfillment_financial_completion.sql:541 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.delivery_attempt	BC06	V79__add_delivery_attempts_and_continuations.sql:15 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.delivery_attempt_line	BC06	V79__add_delivery_attempts_and_continuations.sql:37 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.delivery_attempt_line_record	BC06	db/tenant-migration/V63__normalize_delivery_line_and_event_scope.sql:11 RENAME TO; owning delivery aggregate scope.
 logistics.delivery_command_idempotency	SHARED_TECHNICAL	V91__fulfillment_financial_completion.sql:475 CREATE TABLE; explicit shared technical idempotency table.
 logistics.delivery_event	BC06	V91__fulfillment_financial_completion.sql:595 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.delivery_event_record	BC06	db/tenant-migration/V63__normalize_delivery_line_and_event_scope.sql:113 RENAME TO; owning delivery aggregate scope.
 logistics.delivery_handoff_token	BC06	V93__mobile_v1_core_contracts.sql:44 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.delivery_handoff_token_record	BC06	db/tenant-migration/V55__normalize_delivery_acceptance_evidence.sql:12 RENAME TO; token evidence scoped to its active or terminal attempt.
 logistics.delivery_handoff_command	BC06	db/tenant-migration/V55__normalize_delivery_acceptance_evidence.sql:17 CREATE TABLE; Workspace idempotency for handoff issuance.

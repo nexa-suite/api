@@ -210,7 +210,13 @@ these versions and capabilities:
   fulfillment, inventory transfer or delivery load. Historical events and
   transfer/load sequence uniqueness are preserved.
 
-Drain the old API before applying the candidate migrations through V62.
+- V63 normalizes the delivery attempt lines, continuation lines and delivery
+  events. It preserves attempted and received quantities, continuation
+  quantities, optional fulfillment references and the current driver arrival
+  guard. Parent-local item uniqueness and arrival replay uniqueness remain
+  native constraints.
+
+Drain the old API before applying the candidate migrations through V63.
 Validate the new binding before starting the candidate. V54 locks the lot and
 referencing tables while it builds and validates the replacement keys. V55
 locks the evidence tables and their parents while it validates their links.

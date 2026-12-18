@@ -21,7 +21,9 @@ jobs:
           java-version: "25"
           cache: maven
       - name: Build pinned rootless MinIO Community Edition
-        run: docker build --tag nexa/minio-community:ci ops/compose/minio-community
+        run: >-
+          docker build --tag nexa/minio-community:ci
+          --tag nexa/minio-community:RELEASE.2025-10-15T17-29-55Z ops/compose/minio-community
       - name: Start MinIO with ephemeral credentials
         run: |
           set -euo pipefail
@@ -58,6 +60,8 @@ jobs:
           NEXA_OBJECT_STORAGE_ENDPOINT: http://127.0.0.1:9000
           NEXA_OBJECT_STORAGE_BUCKET: nexa-private
         run: ./mvnw -B -ntp -Dtest=MinioObjectStorageIntegrationTests -Dnexa.minio.integration.enabled=true test
+      - name: Verify isolated tenant object storage and immutable resource markers
+        run: ./mvnw -B -ntp -Dtest=TenantMinioObjectStorageIsolationIT -Dnexa.tenant-storage.integration.enabled=true test
       - name: Stop MinIO
         if: ${{ always() }}
         run: docker stop nexa-minio-integration || true

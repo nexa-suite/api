@@ -102,7 +102,8 @@ class LocalTenantBusinessDatabaseProvisioningE2EIT {
 	}
 
 	@Test
-	@Timeout(value = 300, unit = TimeUnit.SECONDS)
+	// Five separately bounded provisioner invocations share this test budget.
+	@Timeout(value = 25, unit = TimeUnit.MINUTES)
 	void centralBindingCasCoversReadyFailureRetryAndIdempotentResume(@TempDir Path temporaryDirectory) throws Exception {
 		Files.setPosixFilePermissions(temporaryDirectory, PRIVATE_DIRECTORY_PERMISSIONS);
 		Path resolvedRepositoryRoot = REPOSITORY_ROOT.toRealPath();
@@ -685,9 +686,12 @@ class LocalTenantBusinessDatabaseProvisioningE2EIT {
 		processBuilder.environment().put("NEXA_LOCAL_API_CONTAINER_NAME", apiContainerName);
 		processBuilder.environment().put("NEXA_LOCAL_API_COMPOSE_PROJECT", apiComposeProject);
 		Process process = processBuilder.start();
-		if (!process.waitFor(240, TimeUnit.SECONDS)) {
-			process.destroyForcibly();
-			throw new IllegalStateException("The local Tenant provisioner did not finish within four minutes");
+		try {
+			if (!process.waitFor(240, TimeUnit.SECONDS)) {
+				throw new IllegalStateException("The local Tenant provisioner did not finish within four minutes");
+			}
+		} finally {
+			if (process.isAlive()) process.destroyForcibly();
 		}
 		String output = Files.readString(log, StandardCharsets.UTF_8);
 		assertNoTestCredentialsInOutput(output);
