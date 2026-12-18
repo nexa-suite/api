@@ -1,0 +1,9 @@
+# The disposable, non-web fixture process must never schedule business work.
+spring:
+  modulith:
+    moments:
+      enabled: false
+
+nexa:
+  scheduling:
+    enabled: false
