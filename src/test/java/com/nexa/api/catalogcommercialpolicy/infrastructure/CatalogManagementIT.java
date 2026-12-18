@@ -150,9 +150,8 @@ class CatalogManagementIT extends NexaWorkflowIntegrationSupport {
 			mockMvc.perform(get(frontPath).param("skuId", skuId).header(HttpHeaders.AUTHORIZATION, buyer))
 					.andExpect(status().isNotFound());
 		} finally {
-			tenantJdbc().update("delete from catalog_management.product_family_image where tenant_id=? and workspace_id=? "
-					+ "and family_id=? and alt_text in (?,?)", UUID.fromString(tenantId()),
-					UUID.fromString(workspaceId()), UUID.fromString(familyId), frontText, sideText);
+			tenantJdbc().update("delete from catalog_management.product_family_image where family_id=? and alt_text in (?,?)",
+					UUID.fromString(familyId), frontText, sideText);
 			retireSyntheticWorkspaceIdentity(bom);
 		}
 	}

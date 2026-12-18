@@ -63,11 +63,20 @@ public class WarehousePhysicalAllocationAdapter implements PhysicalAllocationCom
     @Override
     public void expectDeliveryReturn(ExpectedDeliveryReturn request) {
         jdbc.update("""
+            insert into warehouse.delivery_return_attempt
+                (attempt_id,tenant_id,workspace_id,allocation_id,order_number)
+            values (?,?,?,?,?)
+            on conflict (attempt_id) do nothing
+            """, request.attemptId(), request.tenantId(), request.workspaceId(), request.allocationId(),
+                request.orderNumber());
+        int written = jdbc.update("""
             insert into warehouse.delivery_return_expectation
-                (tenant_id,workspace_id,attempt_id,sku_id,allocation_id,order_number,quantity)
-            values (?,?,?,?,?,?,?)
-            """, request.tenantId(), request.workspaceId(), request.attemptId(), request.skuId(),
-                request.allocationId(), request.orderNumber(), request.quantity());
+                (attempt_id,sku_id,quantity)
+            select attempt_id,?,? from warehouse.delivery_return_attempt
+            where attempt_id=? and tenant_id=? and workspace_id=? and allocation_id=? and order_number=?
+            """, request.skuId(), request.quantity(), request.attemptId(), request.tenantId(), request.workspaceId(),
+                request.allocationId(), request.orderNumber());
+        if (written != 1) throw error("PHYSICAL_ALLOCATION_NOT_FOUND", true);
     }
 
     @Override

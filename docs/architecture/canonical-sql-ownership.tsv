@@ -3,6 +3,7 @@
 table	owner	evidence
 audit.event	BC11	V36__create_business_commerce_foundations.sql:352 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 business_documents.business_document	BC09	V42__create_business_documents_storage_and_canonical_outbox.sql:56 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+business_documents.business_document_record	BC09	db/tenant-migration/V57__normalize_business_document_scope.sql:10 RENAME TO; Workspace-owned document metadata.
 business_documents.document_generation_request	BC09	V42__create_business_documents_storage_and_canonical_outbox.sql:99 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 business_documents.evidence_object	BC09	V42__create_business_documents_storage_and_canonical_outbox.sql:128 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 business_documents.object_storage_object	BC09	V42__create_business_documents_storage_and_canonical_outbox.sql:43 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -12,6 +13,7 @@ catalog_management.command_idempotency	SHARED_TECHNICAL	V32__create_catalog_comm
 catalog_management.customer_terms	BC03	V107__add_canonical_price_lists_and_customer_terms.sql:46 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.price_list	BC03	V107__add_canonical_price_lists_and_customer_terms.sql:3 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.price_list_item	BC03	V107__add_canonical_price_lists_and_customer_terms.sql:26 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.price_list_item_record	BC03	db/tenant-migration/V56__normalize_catalog_price_and_promotion_scope.sql:9 RENAME TO; parent-scoped catalog association.
 catalog_management.product	BC03	V30__create_catalog_management.sql:48 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_asset_reference	BC03	V30__create_catalog_management.sql:99 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_family_image	BC03	src/main/resources/db/tenant-migration/V48__create_catalog_product_family_images.sql:1 CREATE TABLE; product family photography.
@@ -26,6 +28,7 @@ catalog_management.promotion_client_account	BC03	V30__create_catalog_management.
 catalog_management.promotion_product	BC03	V30__create_catalog_management.sql:201 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.promotion_rule	BC03	V30__create_catalog_management.sql:243 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.promotion_sku	BC03	V40__introduce_product_families_and_sellable_skus.sql:114 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.promotion_sku_record	BC03	db/tenant-migration/V56__normalize_catalog_price_and_promotion_scope.sql:10 RENAME TO; parent-scoped catalog association.
 catalog_management.seed_import_history	BC03	V34__create_catalog_seed_import_history.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.sellable_sku	BC03	V40__introduce_product_families_and_sellable_skus.sql:32 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.sku_price	BC03	V40__introduce_product_families_and_sellable_skus.sql:83 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -46,6 +49,7 @@ integration.change_event	SHARED_TECHNICAL	V14__create_secure_change_feed.sql:3 C
 integration.inbox_event	SHARED_TECHNICAL	V42__create_business_documents_storage_and_canonical_outbox.sql:30 CREATE TABLE; explicit shared technical integration-event table.
 integration.outbox_event	SHARED_TECHNICAL	V42__create_business_documents_storage_and_canonical_outbox.sql:4 CREATE TABLE; explicit shared technical integration-event table.
 logistics.buyer_receipt_fact	BC06	V93__mobile_v1_core_contracts.sql:102 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.buyer_receipt_record	BC06	db/tenant-migration/V55__normalize_delivery_acceptance_evidence.sql:13 RENAME TO; buyer acceptance evidence with scope derived from the terminal attempt.
 logistics.command_idempotency	SHARED_TECHNICAL	V18__create_logistics_dispatch.sql:72 CREATE TABLE; explicit shared technical idempotency table.
 logistics.continuation_delivery	BC06	V79__add_delivery_attempts_and_continuations.sql:54 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.continuation_delivery_line	BC06	V79__add_delivery_attempts_and_continuations.sql:77 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -56,6 +60,8 @@ logistics.delivery_attempt_line	BC06	V79__add_delivery_attempts_and_continuation
 logistics.delivery_command_idempotency	SHARED_TECHNICAL	V91__fulfillment_financial_completion.sql:475 CREATE TABLE; explicit shared technical idempotency table.
 logistics.delivery_event	BC06	V91__fulfillment_financial_completion.sql:595 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.delivery_handoff_token	BC06	V93__mobile_v1_core_contracts.sql:44 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.delivery_handoff_token_record	BC06	db/tenant-migration/V55__normalize_delivery_acceptance_evidence.sql:12 RENAME TO; token evidence scoped to its active or terminal attempt.
+logistics.delivery_handoff_command	BC06	db/tenant-migration/V55__normalize_delivery_acceptance_evidence.sql:17 CREATE TABLE; Workspace idempotency for handoff issuance.
 logistics.delivery_incident	BC06	V19__create_logistics_tracking_and_evidence.sql:36 CREATE TABLE; V131 adds nullable authenticated reporter attribution for new source facts; historical rows remain unclassified.
 logistics.delivery_quantity_outcome	BC06	V91__fulfillment_financial_completion.sql:559 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.dispatch_event	BC06	V18__create_logistics_dispatch.sql:56 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -141,6 +147,8 @@ tenant_management.membership_admin_event	BC01	V9__create_membership_administrati
 tenant_management.membership_authorization_state	BC01	V36__create_business_commerce_foundations.sql:152 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.membership_role_assignment	BC01	V23__create_internal_membership_roles.sql:7 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.membership_role_definition	BC01	V36__create_business_commerce_foundations.sql:135 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+tenant_management.membership_role	BC01	ops/database/prepare-v204-membership-role-normalization.sql:56 RENAME TO; normalized membership and role assignment.
+tenant_management.membership_company_owner	BC01	ops/database/prepare-v204-membership-role-normalization.sql:42 CREATE TABLE; authoritative Company Owner uniqueness guard.
 tenant_management.notification_preference	BC10	V29__create_tenant_administration_configuration.sql:109 CREATE TABLE; explicit Notifications ownership exception.
 tenant_management.operational_settings	BC01	V29__create_tenant_administration_configuration.sql:78 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.organization_invitation	BC01	V29__create_tenant_administration_configuration.sql:183 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -175,6 +183,8 @@ warehouse.inventory_backing_line	BC05	V89__commercial_inventory_core.sql:182 CRE
 warehouse.inventory_backing_position	BC05	V89__commercial_inventory_core.sql:206 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_event	BC05	V15__create_warehouse_inventory.sql:46 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_lot	BC05	V15__create_warehouse_inventory.sql:25 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+warehouse.inventory_lot_record	BC05	db/tenant-migration/V54__normalize_inventory_lot_scope.sql:4 RENAME TO; zone-owned lot state and quantities.
+warehouse.inventory_lot_batch_key	BC05	db/tenant-migration/V54__normalize_inventory_lot_scope.sql:9 CREATE TABLE; warehouse-wide batch identity and uniqueness.
 warehouse.inventory_lot_disposition	BC05	V77__add_receiving_temperature_hold_and_disposition.sql:30 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_reservation	BC05	V16__create_inventory_reservations.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_reservation_allocation	BC05	V16__create_inventory_reservations.sql:18 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -236,5 +246,6 @@ nexa_platform.purchase_request_expiry_policy_snapshot	SHARED_TECHNICAL	src/main/
 tenant_management.tenant_business_database_provisioning_task	BC01	V154__queue_tenant_business_database_provisioning.sql:2 CREATE TABLE; durable central provisioning work state for Tenant database lifecycle.
 tenant_management.tenant_business_database_workspace_anchor_task	BC01	V154__queue_tenant_business_database_provisioning.sql:82 CREATE TABLE; durable central Workspace anchor provisioning work state.
 tenant_management.payment_provider_route	BC01	V157__register_tenant_payment_provider_routes.sql:23 CREATE TABLE; central opaque callback route metadata; payment facts remain Tenant-local.
+warehouse.delivery_return_attempt	BC05	db/tenant-migration/V52__normalize_delivery_return_expectations.sql:3 CREATE TABLE; allocation, scope and order snapshot for warehouse return expectations.
 warehouse.delivery_return_expectation	BC05	db/tenant-migration/V51__warehouse_delivery_returns.sql:2 CREATE TABLE; expected physical returns.
 warehouse.delivery_return_receipt	BC05	db/tenant-migration/V51__warehouse_delivery_returns.sql:15 CREATE TABLE; physical receipt and disposition.

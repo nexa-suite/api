@@ -178,6 +178,10 @@ abstract class WarehouseJdbcSupport {
                 warehouseId, tenant(context), workspace(context), latitude, longitude, changedAt);
     }
 
+    protected String inventoryLotRelation() {
+        return "warehouse.inventory_lot";
+    }
+
     protected WarehouseOperationsService.LotSummary loadLot(CurrentAccessContext context, UUID id, boolean lock) {
         WarehouseOperationsService.LotSummary lot = loadLot(tenant(context), workspace(context), id, lock);
         requireWarehouseAccess(context, uuid(lot.warehouseId()));
@@ -188,7 +192,7 @@ abstract class WarehouseJdbcSupport {
         return jdbc.query(
                         "select id,warehouse_id,zone_id,catalog_item_id,sku_id,batch_number,expiration_date,received_at,production_date,"
                                 + "stock_quantity,reserved_quantity," + temperatureHeldQuantitySql("inventory_lot")
-                                + " temperature_held_quantity,unit,status,version from warehouse.inventory_lot "
+                                + " temperature_held_quantity,unit,status,version from " + inventoryLotRelation() + " inventory_lot "
                                 + "where tenant_id=? and workspace_id=? and id=?" + (lock ? " for update" : ""),
                         (rs, row) -> lot(rs), tenantId, workspaceId, id)
                 .stream().findFirst().orElseThrow(() -> error("INVENTORY_LOT_NOT_FOUND", true));
@@ -220,7 +224,7 @@ abstract class WarehouseJdbcSupport {
                         + "from warehouse.inventory_reservation_allocation a "
                         + "join warehouse.inventory_reservation_line l on l.id=a.reservation_line_id "
                         + "join warehouse.inventory_reservation r on r.id=l.reservation_id "
-                        + "join warehouse.inventory_lot lot on lot.id=a.lot_id "
+                        + "join " + inventoryLotRelation() + " lot on lot.id=a.lot_id "
                         + "and lot.tenant_id=r.tenant_id and lot.workspace_id=r.workspace_id "
                         + "where r.tenant_id=? and r.workspace_id=? and r.id=? order by "
                         + WarehouseLotLockOrder.inventoryLot("lot"),

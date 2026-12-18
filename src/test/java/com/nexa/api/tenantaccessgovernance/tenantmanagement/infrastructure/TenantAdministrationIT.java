@@ -898,7 +898,7 @@ class TenantAdministrationIT extends PostgresIntegrationSupport {
         for (TenantAdminRoleAssignment assignment : assignments) {
             jdbc.update("insert into tenant_management.membership_role_definition "
                             + "(membership_id,tenant_id,workspace_id,role_id,assigned_by_membership_id,assigned_at) "
-                            + "values (?,?,?,?,?,?) on conflict (membership_id,role_id) do nothing",
+                            + "values (?,?,?,?,?,?) on conflict do nothing",
                     assignment.membershipId(), assignment.tenantId(), assignment.workspaceId(), assignment.roleId(),
                     assignment.assignedByMembershipId(), assignment.assignedAt());
         }

@@ -41,6 +41,7 @@ public class WarehouseReservationPersistenceAdapter extends WarehouseJdbcSupport
         implements WarehouseReservationPersistencePort {
     private final WorkspaceDirectory workspaces;
     private final TenantBusinessDataBindingGuard databaseBindings;
+    private final boolean dedicatedExpiryWorker;
     private static final Logger LOGGER = LoggerFactory.getLogger(WarehouseReservationPersistenceAdapter.class);
 
     @Autowired
@@ -71,6 +72,7 @@ public class WarehouseReservationPersistenceAdapter extends WarehouseJdbcSupport
                 warehouseAccess);
         this.workspaces = workspaces;
         this.databaseBindings = databaseBindings == null ? new TenantBusinessDataBindingGuard() { } : databaseBindings;
+        this.dedicatedExpiryWorker = false;
     }
 
     public WarehouseReservationPersistenceAdapter(
@@ -91,6 +93,12 @@ public class WarehouseReservationPersistenceAdapter extends WarehouseJdbcSupport
         super(jdbc, changeFeed, null, transactionManager, null, null, null, null);
         this.workspaces = null;
         this.databaseBindings = new TenantBusinessDataBindingGuard() { };
+        this.dedicatedExpiryWorker = true;
+    }
+
+    @Override
+    protected String inventoryLotRelation() {
+        return dedicatedExpiryWorker ? "warehouse.inventory_lot_for_expiry" : super.inventoryLotRelation();
     }
 
     @Transactional(readOnly = true)
@@ -344,7 +352,7 @@ public class WarehouseReservationPersistenceAdapter extends WarehouseJdbcSupport
                     InventoryLotStatus.valueOf(lot.status()));
             try { lotAggregate.releaseReservation(allocation.quantity()); }
             catch (IllegalStateException exception) { throw error("CONCURRENCY_CONFLICT", false); }
-            checkUpdated(jdbc.update("update warehouse.inventory_lot set reserved_quantity=reserved_quantity-?,version=version+1 where tenant_id=? and workspace_id=? and id=? and version=? and reserved_quantity>=?",
+            checkUpdated(jdbc.update("update " + inventoryLotRelation() + " set reserved_quantity=reserved_quantity-?,version=version+1 where tenant_id=? and workspace_id=? and id=? and version=? and reserved_quantity>=?",
                     allocation.quantity(), candidate.tenantId(), candidate.workspaceId(), uuid(allocation.lotId()), lot.version(), allocation.quantity()), "expiry lot update", "CONCURRENCY_CONFLICT");
             insertMovement(candidate.tenantId(), candidate.workspaceId(), uuid(lot.warehouseId()), uuid(lot.zoneId()), uuid(allocation.lotId()), lot.catalogItemId(), uuidNullable(lot.skuId()),
                     "RESERVATION_EXPIRATION", allocation.quantity(), allocation.unit(), lot.onHand(), lot.onHand(), lot.reserved(), lot.reserved().subtract(allocation.quantity()),

@@ -26,6 +26,15 @@ public final class CentralMigrationTestBootstrap {
 	}
 
 	public static void migrateToCurrent(PostgreSQLContainer postgres, Runnable afterV183) {
+		migrateToMembershipRoleBaseline(postgres, afterV183);
+		migrateMembershipRoles(postgres);
+	}
+
+	public static void migrateToMembershipRoleBaseline(PostgreSQLContainer postgres) {
+		migrateToMembershipRoleBaseline(postgres, () -> { });
+	}
+
+	private static void migrateToMembershipRoleBaseline(PostgreSQLContainer postgres, Runnable afterV183) {
 		createRestrictedRoles(postgres);
 		Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
 				.locations("classpath:db/migration").target("168").load().migrate();
@@ -201,9 +210,19 @@ public final class CentralMigrationTestBootstrap {
 			throw new IllegalStateException("Could not prepare the V203 order cancellation permission", exception);
 		}
 		Flyway.configure().dataSource(postgres.getJdbcUrl(), MIGRATOR_USERNAME, MIGRATOR_PASSWORD)
-				.locations("classpath:db/migration").load().migrate();
+				.locations("classpath:db/migration").target("203").load().migrate();
 		verifyOwnerBoundHelper(postgres, "tenant_management.role_definition",
 				"tenant_management.apply_v203_sales_order_cancel()");
+	}
+
+	public static void migrateMembershipRoles(PostgreSQLContainer postgres) {
+		try (Connection connection = adminConnection(postgres); Statement statement = connection.createStatement()) {
+			statement.execute(Files.readString(Path.of("ops/database/prepare-v204-membership-role-normalization.sql")));
+		} catch (Exception exception) {
+			throw new IllegalStateException("Could not prepare the V204 membership role normalization", exception);
+		}
+		Flyway.configure().dataSource(postgres.getJdbcUrl(), MIGRATOR_USERNAME, MIGRATOR_PASSWORD)
+				.locations("classpath:db/migration").target("204").load().migrate();
 	}
 
 	private static void createRestrictedRoles(PostgreSQLContainer postgres) {

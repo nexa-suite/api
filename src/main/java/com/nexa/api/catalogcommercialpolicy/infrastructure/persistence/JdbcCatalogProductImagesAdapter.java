@@ -13,7 +13,11 @@ import java.util.UUID;
 
 public final class JdbcCatalogProductImagesAdapter implements CatalogProductImagesPort {
     private static final String FAMILY_SCOPE = "tenant_id=? and workspace_id=? and id=?";
-    private static final String IMAGE_SCOPE = "tenant_id=? and workspace_id=? and family_id=?";
+    private static final String IMAGE_SCOPE = """
+            exists (select 1 from catalog_management.product_family family
+                    where family.tenant_id=? and family.workspace_id=? and family.id=product_family_image.family_id)
+            and family_id=?
+            """;
     private final JdbcTemplate jdbc;
 
     public JdbcCatalogProductImagesAdapter(JdbcTemplate jdbc) {
@@ -91,14 +95,16 @@ public final class JdbcCatalogProductImagesAdapter implements CatalogProductImag
     @Override
     public Image add(CatalogScope scope, UUID familyId, UUID id, String altText, String commandDigest,
             String requestDigest, ImageBody body) {
-        jdbc.update("""
+        int written = jdbc.update("""
                 insert into catalog_management.product_family_image
-                  (tenant_id,workspace_id,family_id,id,sort_order,content_type,alt_text,image_bytes,
-                   command_key_sha256,request_sha256)
-                values (?,?,?,?,(select coalesce(max(sort_order),0)+1 from catalog_management.product_family_image
-                where """ + " " + IMAGE_SCOPE + "),?,?,?,?,?)", scope.tenantId(), scope.workspaceId(), familyId, id,
-                scope.tenantId(), scope.workspaceId(), familyId, body.contentType(), altText, body.bytes(),
-                commandDigest, requestDigest);
+                  (family_id,id,sort_order,content_type,alt_text,image_bytes,command_key_sha256,request_sha256)
+                select family.id,?,(select coalesce(max(image.sort_order),0)+1
+                    from catalog_management.product_family_image image where image.family_id=family.id),?,?,?,?,?
+                from catalog_management.product_family family
+                where family.tenant_id=? and family.workspace_id=? and family.id=?
+                """, id, body.contentType(), altText, body.bytes(), commandDigest, requestDigest,
+                scope.tenantId(), scope.workspaceId(), familyId);
+        if (written != 1) throw new IllegalStateException("Scoped product family was not available for image insertion");
         return new Image(id, altText, null);
     }
 

@@ -289,7 +289,7 @@ public final class LocalTenantBusinessFixtureSeeder {
 			zoneId, tenantId, workspaceId, persistedWarehouseId, "CHILLED-A", "Cámara refrigerada A",
 			new BigDecimal("0"), new BigDecimal("8"), timestamp(now), timestamp(now));
 		List<UUID> zones = jdbc.query("select id from warehouse.storage_zone where tenant_id=? and workspace_id=? "
-				+ "and warehouse_id=? and code=?", (rs, row) -> rs.getObject(1, UUID.class),
+				+ "and warehouse_id=? and code=? for update", (rs, row) -> rs.getObject(1, UUID.class),
 			tenantId, workspaceId, persistedWarehouseId, "CHILLED-A");
 		if (zones.size() != 1 || !zoneId.equals(zones.getFirst())) {
 			throw new IllegalStateException("Existing local warehouse zone conflicts with its deterministic identity");
@@ -315,10 +315,13 @@ public final class LocalTenantBusinessFixtureSeeder {
 			jdbc.update("insert into warehouse.inventory_lot "
 					+ "(id,tenant_id,workspace_id,warehouse_id,zone_id,catalog_item_id,sku_id,batch_number,expiration_date,received_at,"
 					+ "stock_quantity,reserved_quantity,unit,status,temperature_range_snapshot,version) "
-					+ "values (?,?,?,?,?,?,?,?,current_date + 365,current_timestamp - interval '1 day',1000,0,?,'AVAILABLE','0-8 C',0) "
-					+ "on conflict do nothing", lotId, tenantId, workspaceId, warehouseId, zoneId,
+					+ "select ?,?,?,?,?,?,?,?,current_date + 365,current_timestamp - interval '1 day',1000,0,?,'AVAILABLE','0-8 C',0 "
+					+ "where not exists (select 1 from warehouse.inventory_lot where tenant_id=? and workspace_id=? "
+					+ "and (id=? or (warehouse_id=? and batch_number=? and (sku_id=? or catalog_item_id=?))))",
+				lotId, tenantId, workspaceId, warehouseId, zoneId,
 				sku.legacyCatalogItemId(), sku.id(), batch,
-				sku.unitOfMeasure() == null || sku.unitOfMeasure().isBlank() ? "UNIT" : sku.unitOfMeasure());
+				sku.unitOfMeasure() == null || sku.unitOfMeasure().isBlank() ? "UNIT" : sku.unitOfMeasure(),
+				tenantId, workspaceId, lotId, warehouseId, batch, sku.id(), sku.legacyCatalogItemId());
 			List<InventoryLotIdentity> lots = jdbc.query("select id,warehouse_id,zone_id,catalog_item_id,sku_id,batch_number "
 					+ "from warehouse.inventory_lot where tenant_id=? and workspace_id=? and "
 					+ "(id=? or (warehouse_id=? and sku_id=? and batch_number=?))",

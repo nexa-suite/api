@@ -876,6 +876,13 @@ if [ "$flyway_version" -eq 202 ]; then
 	apply_staged_flyway_migration 203 203
 fi
 
+if [ "$flyway_version" -eq 203 ]; then
+	docker compose --env-file "$env_file" -f "$compose_file" exec -T modern-postgres \
+		psql -q -v ON_ERROR_STOP=1 -U "$NEXA_MODERN_POSTGRES_USER" -d "$NEXA_MODERN_POSTGRES_DB" \
+		< "$api_dir/ops/database/prepare-v204-membership-role-normalization.sql"
+	apply_staged_flyway_migration 204 204
+fi
+
 if [ "$requested_mode" = "api-runtime" ]; then
 	# CI needs the API and its declared runtime dependencies, while the UI build
 	# contexts live in sibling repositories that are not part of this checkout.

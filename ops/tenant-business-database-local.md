@@ -169,6 +169,34 @@ these versions and capabilities:
   existing bindings against the new digest before serving them.
 - V51 is required by `tenant-business` for rejected delivery quantities,
   warehouse receipt and subsequent disposition.
+- V52 is required by `tenant-business` for the normalized return expectation
+  model. Flyway moves the attempt metadata into a header and keeps all receipt
+  IDs, quantities, audit fields and disposition state. Conflicting historical
+  metadata for one attempt aborts the transaction.
+- V53 is required by `tenant-catalog-product-family-images`. Image bytes,
+  ordering and command replay records are retained. The family supplies
+  Tenant/Workspace scope.
+- V54 is required by `tenant-business` and `tenant-reservation-expiry-worker`.
+  Lot quantities and versions stay on the lot state row. The warehouse batch
+  keys are retained separately, and the storage zone supplies Tenant/Workspace.
+  The expiry worker uses the new restricted lot view to release reservations.
+- V55 is required by `tenant-buyer-delivery-acceptance`. Delivery attempts
+  supply the scope of handoff tokens and Buyer receipts. The migration preserves
+  receipt quantities, token hashes and issuance keys, and sealed POD references.
+  An incompatible historical POD link aborts the migration.
+
+- V56 is required by `tenant-business`. Prices retain amount, currency and
+  validity. Price items and promotion SKU associations inherit their parent
+  scope and reject a SKU from another Workspace.
+- V57 is required by the document, payment callback and traceability workers.
+  Document metadata retains its number, version, replacement and storage
+  reference. The Workspace anchor supplies Tenant scope. Native foreign keys
+  reject cross-Workspace document, client and object references.
+
+Drain the old API before applying the candidate migrations through V57.
+Validate the new binding before starting the candidate. V54 locks the lot and
+referencing tables while it builds and validates the replacement keys. V55
+locks the evidence tables and their parents while it validates their links.
 
 V6 is intentionally absent. V32 is not required by any capability in the
 current manifest. The manifest records the exact SQL asset for every required

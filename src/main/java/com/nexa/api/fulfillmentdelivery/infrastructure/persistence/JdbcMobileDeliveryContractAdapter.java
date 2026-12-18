@@ -224,11 +224,8 @@ public class JdbcMobileDeliveryContractAdapter implements MobileDeliveryContract
                 request.customerAccountId(), request.tokenHash(), request.decision(), request.acceptedQuantity(),
                 request.idempotencyKey(), request.requestHash(), request.now());
         lockCommand(request.tenantId(), request.workspaceId(), request.buyerMembershipId(), "BUYER_RECEIPT", request.idempotencyKey());
-        BuyerReceiptRow prior = jdbc.query("select id,delivery_id,delivery_attempt_id,decision,driver_delivered_quantity,accepted_quantity,reason,occurred_at from logistics.buyer_receipt_fact where tenant_id=? and workspace_id=? and buyer_membership_id=? and idempotency_key=? for update",
-                (rs, row) -> new BuyerReceiptRow(rs.getObject("id", UUID.class), rs.getObject("delivery_id", UUID.class),
-                        rs.getObject("delivery_attempt_id", UUID.class), rs.getString("decision"), rs.getBigDecimal("driver_delivered_quantity"),
-                        rs.getBigDecimal("accepted_quantity"), rs.getString("reason"), rs.getTimestamp("occurred_at").toInstant()),
-                request.tenantId(), request.workspaceId(), request.buyerMembershipId(), request.idempotencyKey()).stream().findFirst().orElse(null);
+        BuyerReceiptRow prior = findRecordedReceipt(request.tenantId(), request.workspaceId(),
+                request.buyerMembershipId(), request.idempotencyKey());
         if (prior != null) {
             String storedHash = jdbc.queryForObject("select request_hash from logistics.buyer_receipt_fact where tenant_id=? and workspace_id=? and id=?",
                     String.class, request.tenantId(), request.workspaceId(), prior.id());
@@ -289,13 +286,8 @@ public class JdbcMobileDeliveryContractAdapter implements MobileDeliveryContract
                 request.requestHash(), request.now());
         lockCommand(request.tenantId(), request.workspaceId(), request.buyerMembershipId(),
                 "BUYER_RECEIPT", request.idempotencyKey());
-        BuyerReceiptRow prior = jdbc.query("select id,delivery_id,delivery_attempt_id,decision,driver_delivered_quantity,accepted_quantity,reason,occurred_at from logistics.buyer_receipt_fact where tenant_id=? and workspace_id=? and buyer_membership_id=? and idempotency_key=? for update",
-                (rs, row) -> new BuyerReceiptRow(rs.getObject("id", UUID.class), rs.getObject("delivery_id", UUID.class),
-                        rs.getObject("delivery_attempt_id", UUID.class), rs.getString("decision"),
-                        rs.getBigDecimal("driver_delivered_quantity"), rs.getBigDecimal("accepted_quantity"),
-                        rs.getString("reason"), rs.getTimestamp("occurred_at").toInstant()),
-                request.tenantId(), request.workspaceId(), request.buyerMembershipId(), request.idempotencyKey())
-                .stream().findFirst().orElse(null);
+        BuyerReceiptRow prior = findRecordedReceipt(request.tenantId(), request.workspaceId(),
+                request.buyerMembershipId(), request.idempotencyKey());
         if (prior != null) {
             ensureHash(jdbc.queryForObject("select request_hash from logistics.buyer_receipt_fact where tenant_id=? and workspace_id=? and id=?",
                     String.class, request.tenantId(), request.workspaceId(), prior.id()), request.requestHash());
@@ -616,6 +608,22 @@ public class JdbcMobileDeliveryContractAdapter implements MobileDeliveryContract
         return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from logistics.delivery_assignment "
                         + "where tenant_id=? and workspace_id=? and delivery_id=? and responsible_membership_id=?)",
                 Boolean.class, tenant, workspace, delivery, membership));
+    }
+
+    // The caller holds the scoped BUYER_RECEIPT command lock. Receipt rows
+    // are append-only, so replay does not require locking the attempt or token.
+    private BuyerReceiptRow findRecordedReceipt(UUID tenant, UUID workspace, UUID buyer, String key) {
+        return jdbc.query("""
+                select id, delivery_id, delivery_attempt_id, decision, driver_delivered_quantity,
+                       accepted_quantity, reason, occurred_at
+                from logistics.buyer_receipt_fact
+                where tenant_id=? and workspace_id=? and buyer_membership_id=? and idempotency_key=?
+                """, (rs, row) -> new BuyerReceiptRow(rs.getObject("id", UUID.class),
+                        rs.getObject("delivery_id", UUID.class), rs.getObject("delivery_attempt_id", UUID.class),
+                        rs.getString("decision"), rs.getBigDecimal("driver_delivered_quantity"),
+                        rs.getBigDecimal("accepted_quantity"), rs.getString("reason"),
+                        rs.getTimestamp("occurred_at").toInstant()), tenant, workspace, buyer, key)
+                .stream().findFirst().orElse(null);
     }
 
     private boolean hasBuyerReceipt(UUID tenant, UUID workspace, UUID delivery) {

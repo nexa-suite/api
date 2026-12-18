@@ -44,7 +44,7 @@ class BomOperationalExceptionIT extends NexaWorkflowIntegrationSupport {
                         + "select ?,w.tenant_id,w.id,r.id,? from tenant_management.workspace w "
                         + "join tenant_management.role_definition r on r.code='business_operations_manager' "
                         + "and r.tenant_id is null and r.workspace_id is null where w.slug=? "
-                        + "on conflict(membership_id,role_id) do nothing",
+                        + "on conflict do nothing",
                 UUID.fromString(actorId), UUID.fromString(actorId), WORKSPACE_SLUG);
         ActiveDelivery delivery = createActiveDelivery();
         String managerToken = accessToken(LOGISTICS_EMAIL, "PLATFORM");

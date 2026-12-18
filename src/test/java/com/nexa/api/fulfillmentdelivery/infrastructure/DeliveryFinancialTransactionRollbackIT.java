@@ -169,7 +169,9 @@ class DeliveryFinancialTransactionRollbackIT extends NexaWorkflowIntegrationSupp
         var shippedLine = allocation.path("lines").get(0);
         UUID sourceLot = UUID.fromString(shippedLine.path("lotId").asText());
         assertThat(tenantJdbc().queryForObject("""
-                select count(*) from warehouse.delivery_return_expectation where tenant_id=? and workspace_id=? and attempt_id=?
+                select count(*) from warehouse.delivery_return_expectation e
+                join warehouse.delivery_return_attempt h using (attempt_id)
+                where h.tenant_id=? and h.workspace_id=? and h.attempt_id=?
                 """, Integer.class, tenant, workspace, attemptId)).isEqualTo(1);
         var stockBeforeInspection = stock(sourceLot);
         String returns = "/api/v1/inventory/delivery-returns";

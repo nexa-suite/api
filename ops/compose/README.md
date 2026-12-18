@@ -34,6 +34,13 @@ en la base central. V203 habilita `sales.order.cancel` para Company Owner y BOM
 y revoca el acceso temporal al procedimiento. El administrador puede desactivar
 la herramienta por rol. El BOM necesita además lectura de su cartera supervisada.
 
+Desde V203, Modern prepara [la normalización de membresías y roles](../database/prepare-v204-membership-role-normalization.sql)
+en la base central y aplica V204. La migración conserva actores, fechas y
+versiones de autorización. Si encuentra una asignación histórica fuera de
+alcance, revierte la transacción y requiere revisar el dato de origen.
+Detener la API anterior antes del corte y arrancar la candidata con V204.
+La migración se aplica únicamente a la base central.
+
 The Modern startup script follows `NEXA_MODERN_SPRING_PROFILE`: profiles that
 include `minio` or `s3` build and start the pinned MinIO Community Edition image,
 then wait for its health check before starting the API. `local` alone uses the

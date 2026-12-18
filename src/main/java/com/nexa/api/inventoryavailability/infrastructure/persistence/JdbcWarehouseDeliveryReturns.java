@@ -20,26 +20,27 @@ final class JdbcWarehouseDeliveryReturns implements WarehouseDeliveryReturns {
     private static final String RECEIVE = "delivery-return-receipt";
     private static final String DISPOSE = "delivery-return-disposition";
     private static final String LOT_COLUMNS = """
-        e.attempt_id, a.id allocation_line_id, e.order_number, a.unit, lot.batch_number,
-        a.catalog_item_id sku_code, w.name warehouse_name, a.lot_id, a.warehouse_id, e.allocation_id
+        h.attempt_id, a.id allocation_line_id, h.order_number, a.unit, lot.batch_number,
+        a.catalog_item_id sku_code, w.name warehouse_name, a.lot_id, a.warehouse_id, h.allocation_id
         """;
     private static final String JOINS = """
         join warehouse.inventory_lot lot on (lot.tenant_id, lot.workspace_id, lot.id) = (a.tenant_id,a.workspace_id,a.lot_id)
         join warehouse.warehouse w on (w.tenant_id,w.workspace_id,w.id) = (a.tenant_id,a.workspace_id,a.warehouse_id)
         """;
     private static final String EXPECTATIONS = """
-        from warehouse.delivery_return_expectation e
+        from warehouse.delivery_return_attempt h
+        join warehouse.delivery_return_expectation e on e.attempt_id = h.attempt_id
         join warehouse.physical_allocation_line a
-          on (e.tenant_id,e.workspace_id,e.allocation_id,e.sku_id) = (a.tenant_id,a.workspace_id,a.physical_allocation_id,a.sku_id)
+          on (h.tenant_id,h.workspace_id,h.allocation_id,e.sku_id) = (a.tenant_id,a.workspace_id,a.physical_allocation_id,a.sku_id)
         """ + JOINS;
-    private static final String SCOPED = " where e.tenant_id=? and e.workspace_id=?";
+    private static final String SCOPED = " where h.tenant_id=? and h.workspace_id=?";
     private static final String CANDIDATES = "select " + LOT_COLUMNS + """
         , least(e.quantity-coalesce(attempt_receipts.quantity,0),
                 a.consumed_quantity-coalesce(line_receipts.quantity,0)) maximum_quantity
         """ + EXPECTATIONS + """
         left join lateral (
             select sum(r.quantity) quantity from warehouse.delivery_return_receipt r
-            where (r.tenant_id,r.workspace_id,r.attempt_id,r.sku_id) = (e.tenant_id,e.workspace_id,e.attempt_id,e.sku_id)
+            where (r.tenant_id,r.workspace_id,r.attempt_id,r.sku_id) = (h.tenant_id,h.workspace_id,h.attempt_id,e.sku_id)
         ) attempt_receipts on true
         left join lateral (
             select sum(r.quantity) quantity from warehouse.delivery_return_receipt r
@@ -49,8 +50,8 @@ final class JdbcWarehouseDeliveryReturns implements WarehouseDeliveryReturns {
     private static final String RECEIPTS = "select " + LOT_COLUMNS + """
         , r.id, r.quantity, r.status, r.version, r.receive_reason, r.received_at, r.disposition_reason
         from warehouse.delivery_return_receipt r
-        join warehouse.delivery_return_expectation e
-          on (e.tenant_id,e.workspace_id,e.attempt_id,e.sku_id) = (r.tenant_id,r.workspace_id,r.attempt_id,r.sku_id)
+        join warehouse.delivery_return_attempt h
+          on (h.tenant_id,h.workspace_id,h.attempt_id) = (r.tenant_id,r.workspace_id,r.attempt_id)
         join warehouse.physical_allocation_line a
           on (r.tenant_id,r.workspace_id,r.allocation_line_id) = (a.tenant_id,a.workspace_id,a.id)
         """ + JOINS + SCOPED;
@@ -73,7 +74,7 @@ final class JdbcWarehouseDeliveryReturns implements WarehouseDeliveryReturns {
              and w.status='ACTIVE'
              and e.quantity > coalesce(attempt_receipts.quantity,0)
              and a.consumed_quantity > coalesce(line_receipts.quantity,0)
-             order by e.order_number desc, e.attempt_id, a.id limit ? offset ?
+             order by h.order_number desc, h.attempt_id, a.id limit ? offset ?
             """, (rs, row) -> candidate(rs), args.toArray());
         var receipts = db.jdbc.query(RECEIPTS + grant + """
              order by (r.status='HOLD') desc, r.received_at desc, r.id limit ? offset ?
@@ -101,8 +102,8 @@ final class JdbcWarehouseDeliveryReturns implements WarehouseDeliveryReturns {
             return receipt(context, uuid(prior.resourceId()), false);
         }
 
-        UUID allocationId = db.jdbc.query("select e.allocation_id, a.warehouse_id " + EXPECTATIONS + SCOPED
-                        + " and e.attempt_id=? and a.id=? and a.consumed_quantity>0",
+        UUID allocationId = db.jdbc.query("select h.allocation_id, a.warehouse_id " + EXPECTATIONS + SCOPED
+                        + " and h.attempt_id=? and a.id=? and a.consumed_quantity>0",
                 (rs, row) -> {
                     db.requireActiveWarehouse(context, rs.getObject("warehouse_id", UUID.class));
                     return rs.getObject("allocation_id", UUID.class);
@@ -112,7 +113,7 @@ final class JdbcWarehouseDeliveryReturns implements WarehouseDeliveryReturns {
         // Serialize both budgets: the rejected amount per attempt/SKU and the shipped amount per lot.
         db.jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", (ResultSetExtractor<Void>) rs -> null,
                 "warehouse-delivery-return|" + tenant(context) + "|" + workspace(context) + "|" + allocationId);
-        var current = db.jdbc.query(CANDIDATES + " and e.attempt_id=? and a.id=?",
+        var current = db.jdbc.query(CANDIDATES + " and h.attempt_id=? and a.id=?",
                 (rs, row) -> new ReturnBudget(candidate(rs), rs.getObject("warehouse_id", UUID.class)),
                 tenant(context), workspace(context), attemptId, allocationLineId).getFirst();
         db.requireActiveWarehouse(context, current.warehouseId());

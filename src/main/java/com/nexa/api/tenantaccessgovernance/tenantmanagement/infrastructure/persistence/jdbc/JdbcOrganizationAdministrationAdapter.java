@@ -86,7 +86,7 @@ public class JdbcOrganizationAdministrationAdapter implements OrganizationAdmini
 		if (updated == 0) return 0;
 		jdbc.update("delete from tenant_management.membership_role_definition where membership_id=?", uuid(membershipId));
 		for (String roleDefinitionId : roleDefinitionIds) {
-			jdbc.update("insert into tenant_management.membership_role_definition (membership_id,tenant_id,workspace_id,role_id,assigned_at) select m.id,w.tenant_id,m.workspace_id,?,current_timestamp from tenant_management.workspace_membership m join tenant_management.workspace w on w.id=m.workspace_id where m.id=? and w.tenant_id=?",
+			jdbc.update("insert into tenant_management.membership_role (membership_id,role_id,assigned_at) select m.id,?,current_timestamp from tenant_management.workspace_membership m where m.id=? and m.tenant_id=?",
 					uuid(roleDefinitionId), uuid(membershipId), uuid(tenantId));
 		}
 		return updated;
@@ -120,7 +120,7 @@ public class JdbcOrganizationAdministrationAdapter implements OrganizationAdmini
 	private void replaceCanonicalRoleDefinitions(java.util.UUID tenantId, java.util.UUID membershipId, Set<String> roles) {
 		jdbc.update("delete from tenant_management.membership_role_definition where membership_id=?", membershipId);
 		for (String role : roles) {
-			jdbc.update("insert into tenant_management.membership_role_definition (membership_id,tenant_id,workspace_id,role_id,assigned_at) select m.id,w.tenant_id,m.workspace_id,r.id,current_timestamp from tenant_management.workspace_membership m join tenant_management.workspace w on w.id=m.workspace_id join tenant_management.role_definition r on r.tenant_id is null and r.code=lower(?) where m.id=? and w.tenant_id=? on conflict (membership_id,role_id) do nothing", role, membershipId, tenantId);
+			jdbc.update("insert into tenant_management.membership_role_definition (membership_id,tenant_id,workspace_id,role_id,assigned_at) select m.id,w.tenant_id,m.workspace_id,r.id,current_timestamp from tenant_management.workspace_membership m join tenant_management.workspace w on w.id=m.workspace_id join tenant_management.role_definition r on r.tenant_id is null and r.code=lower(?) where m.id=? and w.tenant_id=? on conflict do nothing", role, membershipId, tenantId);
 		}
 	}
 	private void ensureSystemWorkflowActor(java.util.UUID tenantId, java.util.UUID workspaceId) {

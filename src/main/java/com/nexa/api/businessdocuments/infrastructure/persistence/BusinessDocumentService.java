@@ -30,6 +30,7 @@ import com.nexa.api.tenantaccessgovernance.tenantmanagement.domain.publicapi.Acc
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -75,17 +76,29 @@ public class BusinessDocumentService implements BusinessDocumentPort, BusinessDo
     private final WarehouseObjectAccess warehouseAccess;
     private final TransactionTemplate transactionTemplate;
     private final JdbcBusinessDocumentCommands paymentReceiptCommands;
+    private final boolean tenantWorker;
 
+    @Autowired
     public BusinessDocumentService(JdbcTemplate jdbc, ObjectStoragePort storage, ContentScannerPort scanner, DocumentRendererPort renderer,
             DocumentSubjectLookupPort subjects, DocumentProjectionLookupPort projections,
             CustomerAccountQuery customerAccounts, WorkspaceDirectory workspaces,
             WarehouseObjectAccess warehouseAccess, PlatformTransactionManager transactionManager,
             CanonicalOutboxPort canonicalOutbox) {
+        this(jdbc, storage, scanner, renderer, subjects, projections, customerAccounts, workspaces,
+                warehouseAccess, transactionManager, canonicalOutbox, false, false);
+    }
+
+    BusinessDocumentService(JdbcTemplate jdbc, ObjectStoragePort storage, ContentScannerPort scanner, DocumentRendererPort renderer,
+            DocumentSubjectLookupPort subjects, DocumentProjectionLookupPort projections,
+            CustomerAccountQuery customerAccounts, WorkspaceDirectory workspaces,
+            WarehouseObjectAccess warehouseAccess, PlatformTransactionManager transactionManager,
+            CanonicalOutboxPort canonicalOutbox, boolean tenantBound, boolean tenantWorker) {
+        this.tenantWorker = tenantWorker;
         this.jdbc = jdbc; this.storage = storage; this.scanner = scanner; this.renderer = renderer; this.subjects = subjects; this.projections = projections;
         this.customerAccounts = customerAccounts; this.workspaces = workspaces;
         this.warehouseAccess = warehouseAccess;
         this.canonicalOutbox = canonicalOutbox;
-        this.paymentReceiptCommands = new JdbcBusinessDocumentCommands(jdbc, canonicalOutbox);
+        this.paymentReceiptCommands = new JdbcBusinessDocumentCommands(jdbc, canonicalOutbox, tenantBound);
         this.transactionTemplate = transactionManager == null ? null : new TransactionTemplate(transactionManager);
     }
 
@@ -557,7 +570,7 @@ public class BusinessDocumentService implements BusinessDocumentPort, BusinessDo
                 (rs, n) -> new ScopedWork(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getObject("workspace_id", UUID.class)),
                 tenantId, workspaceId);
         for (ScopedWork item : stale) {
-            jdbc.update("update business_documents.business_document document set status='REQUESTED',failure_code=null,failure_detail=null,updated_at=current_timestamp where document.tenant_id=? and document.workspace_id=? and document.status='GENERATING' and document.id=(select request.document_id from business_documents.document_generation_request request where request.id=? and request.tenant_id=? and request.workspace_id=? and request.status='PROCESSING' and (request.lease_until is null or request.lease_until <= current_timestamp))",
+            jdbc.update("update " + workerDocumentTable() + " document set status='REQUESTED',failure_code=null,failure_detail=null,updated_at=current_timestamp where " + workerDocumentScope("document") + " and document.status='GENERATING' and document.id=(select request.document_id from business_documents.document_generation_request request where request.id=? and request.tenant_id=? and request.workspace_id=? and request.status='PROCESSING' and (request.lease_until is null or request.lease_until <= current_timestamp))",
                     tenantId, workspaceId, item.id(), tenantId, workspaceId);
             jdbc.update("update business_documents.document_generation_request set status='PENDING',processing_started_at=null,lease_until=null,claim_token=null,next_attempt_at=current_timestamp where id=? and tenant_id=? and workspace_id=? and status='PROCESSING' and (lease_until is null or lease_until <= current_timestamp)",
                     item.id(), tenantId, workspaceId);
@@ -569,15 +582,15 @@ public class BusinessDocumentService implements BusinessDocumentPort, BusinessDo
                 (rs, n) -> new ScopedWork(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getObject("workspace_id", UUID.class)));
         for (ScopedWork item : stale) withScope(item, () -> inTransaction(() -> {
             jdbc.update("""
-                    update business_documents.business_document document
+                    update %s document
                     set status='REQUESTED',failure_code=null,failure_detail=null,updated_at=current_timestamp
-                    where document.tenant_id=? and document.workspace_id=? and document.status='GENERATING'
+                    where %s and document.status='GENERATING'
                       and document.id=(select request.document_id
                                        from business_documents.document_generation_request request
                                        where request.id=? and request.tenant_id=? and request.workspace_id=?
                                          and request.status='PROCESSING'
                                          and (request.lease_until is null or request.lease_until <= current_timestamp))
-                    """, item.tenantId(), item.workspaceId(), item.id(), item.tenantId(), item.workspaceId());
+                    """.formatted(workerDocumentTable(), workerDocumentScope("document")), item.tenantId(), item.workspaceId(), item.id(), item.tenantId(), item.workspaceId());
             jdbc.update("update business_documents.document_generation_request set status='PENDING',processing_started_at=null,lease_until=null,claim_token=null,next_attempt_at=current_timestamp where id=? and tenant_id=? and workspace_id=? and status='PROCESSING' and (lease_until is null or lease_until <= current_timestamp)",
                     item.id(), item.tenantId(), item.workspaceId());
         }));
@@ -595,7 +608,7 @@ public class BusinessDocumentService implements BusinessDocumentPort, BusinessDo
         String key = null;
         try {
             assertGenerationClaim(request, claimToken);
-            int generating = jdbc.update("update business_documents.business_document set status='GENERATING',updated_at=current_timestamp where tenant_id=? and workspace_id=? and id=? and status in ('REQUESTED','FAILED') and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
+            int generating = jdbc.update("update " + workerDocumentTable() + " set status='GENERATING',updated_at=current_timestamp where " + workerDocumentScope("") + " and id=? and status in ('REQUESTED','FAILED') and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
                     request.tenantId(), request.workspaceId(), request.documentId(), request.tenantId(), request.workspaceId(), request.id(), claimToken);
             if (generating != 1) throw new ClaimLostException();
             DocumentSubjectReference reference = new DocumentSubjectReference(DocumentSubjectType.valueOf(request.subjectType), request.subjectId.toString());
@@ -620,14 +633,14 @@ public class BusinessDocumentService implements BusinessDocumentPort, BusinessDo
             Instant now = Instant.now();
             jdbc.update("insert into business_documents.object_storage_object (object_key,tenant_id,workspace_id,bucket_name,checksum_sha256,content_type,byte_size,private_object,created_at) values (?,?,?,?,?,?,?,?,?)",
                     key, request.tenantId(), request.workspaceId(), storage.resourceName(), stored.checksumSha256(), stored.contentType(), stored.byteSize(), true, Timestamp.from(now));
-            int generated = jdbc.update("update business_documents.business_document set status='GENERATED',storage_object_key=?,checksum_sha256=?,content_type=?,byte_size=?,generated_at=?,failure_code=null,failure_detail=null,updated_at=? where tenant_id=? and workspace_id=? and id=? and status='GENERATING' and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
+            int generated = jdbc.update("update " + workerDocumentTable() + " set status='GENERATED',storage_object_key=?,checksum_sha256=?,content_type=?,byte_size=?,generated_at=?,failure_code=null,failure_detail=null,updated_at=? where " + workerDocumentScope("") + " and id=? and status='GENERATING' and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
                     key, stored.checksumSha256(), stored.contentType(), stored.byteSize(), Timestamp.from(now), Timestamp.from(now), request.tenantId(), request.workspaceId(), request.documentId(), request.tenantId(), request.workspaceId(), request.id(), claimToken);
             if (generated != 1) throw new ClaimLostException();
             UUID replacementOfDocumentId = jdbc.queryForObject(
-                    "select replacement_of_document_id from business_documents.business_document where tenant_id=? and workspace_id=? and id=?",
+                    "select replacement_of_document_id from " + workerDocumentTable() + " where " + workerDocumentScope("") + " and id=?",
                     UUID.class, request.tenantId(), request.workspaceId(), request.documentId());
             if (replacementOfDocumentId == null) {
-                jdbc.update("update business_documents.business_document old set status='SUPERSEDED',updated_at=current_timestamp where old.tenant_id=? and old.workspace_id=? and old.subject_type=? and old.subject_id=? and old.document_type=? and old.format=? and old.id<>? and old.status='GENERATED' and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
+                jdbc.update("update " + workerDocumentTable() + " old set status='SUPERSEDED',updated_at=current_timestamp where " + workerDocumentScope("old") + " and old.subject_type=? and old.subject_id=? and old.document_type=? and old.format=? and old.id<>? and old.status='GENERATED' and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
                         request.tenantId(), request.workspaceId(), request.subjectType(), request.subjectId(), request.documentType(), request.format(), request.documentId(), request.tenantId(), request.workspaceId(), request.id(), claimToken);
             }
             int completed = jdbc.update("update business_documents.document_generation_request set status='COMPLETED',last_error=null,processing_started_at=null,lease_until=null,claim_token=null,completed_at=current_timestamp where tenant_id=? and workspace_id=? and id=? and status='PROCESSING' and claim_token=? and lease_until > current_timestamp",
@@ -639,11 +652,23 @@ public class BusinessDocumentService implements BusinessDocumentPort, BusinessDo
     private void markGenerationFailed(GenerationRow request, UUID claimToken, Exception exception) {
         inTransaction(() -> {
             String failure = truncate(exception.getMessage());
-            jdbc.update("update business_documents.business_document set status='FAILED',failure_code='GENERATION_FAILED',failure_detail=?,updated_at=current_timestamp where tenant_id=? and workspace_id=? and id=? and status='GENERATING' and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
+            jdbc.update("update " + workerDocumentTable() + " set status='FAILED',failure_code='GENERATION_FAILED',failure_detail=?,updated_at=current_timestamp where " + workerDocumentScope("") + " and id=? and status='GENERATING' and exists(select 1 from business_documents.document_generation_request claim where claim.tenant_id=? and claim.workspace_id=? and claim.id=? and claim.status='PROCESSING' and claim.claim_token=? and claim.lease_until > current_timestamp)",
                     failure, request.tenantId(), request.workspaceId(), request.documentId(), request.tenantId(), request.workspaceId(), request.id(), claimToken);
             jdbc.update("update business_documents.document_generation_request set status=case when attempt_count >= 10 then 'FAILED' else 'PENDING' end,last_error=?,processing_started_at=null,lease_until=null,claim_token=null,next_attempt_at=current_timestamp + (least(power(2,attempt_count),300) * interval '1 second'),completed_at=case when attempt_count >= 10 then current_timestamp else null end where tenant_id=? and workspace_id=? and id=? and status='PROCESSING' and claim_token=? and lease_until > current_timestamp",
                     failure, request.tenantId(), request.workspaceId(), request.id(), claimToken);
         });
+    }
+
+
+    private String workerDocumentTable() {
+        return tenantWorker ? "business_documents.business_document_record" : "business_documents.business_document";
+    }
+
+    private String workerDocumentScope(String alias) {
+        String prefix = alias.isEmpty() ? "" : alias + ".";
+        return tenantWorker
+                ? prefix + "workspace_id in (select workspace_id from nexa_platform.tenant_workspace_scope_anchor where tenant_id=? and workspace_id=?)"
+                : prefix + "tenant_id=? and " + prefix + "workspace_id=?";
     }
 
     private void assertGenerationClaim(GenerationRow request, UUID claimToken) {

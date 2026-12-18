@@ -22,6 +22,7 @@ class PersistenceOwnershipTests {
     private static final Path SOURCE_ROOT = Path.of("src/main/java/com/nexa/api");
     private static final Path MIGRATION_ROOT = Path.of("src/main/resources/db/migration");
     private static final Path TENANT_MIGRATION_ROOT = Path.of("src/main/resources/db/tenant-migration");
+    private static final Path MIGRATION_PREPARATION_ROOT = Path.of("ops/database");
     private static final Path OWNERSHIP_FILE = Path.of("docs/architecture/canonical-sql-ownership.tsv");
     private static final Pattern SQL_TABLE = Pattern.compile(
             "\\b(?:from|join|into|update|delete\\s+from)\\s+(?:only\\s+)?"
@@ -30,6 +31,9 @@ class PersistenceOwnershipTests {
     private static final Pattern CREATED_TABLE = Pattern.compile(
             "\\bcreate\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?"
                     + "\\\"?([a-z_][\\w$]*)\\\"?\\s*\\.\\s*\\\"?([a-z_][\\w$]*)\\\"?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern RENAMED_TABLE = Pattern.compile(
+            "\\balter\\s+table\\s+([a-z_]\\w*)\\.[a-z_]\\w*\\s+rename\\s+to\\s+([a-z_]\\w*)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ONLY_CONCATENATION = Pattern.compile("\\s*\\+\\s*");
     private static final List<ConsumerRoot> CONSUMERS = List.of(
@@ -56,7 +60,7 @@ class PersistenceOwnershipTests {
         assertThat(ownership.values()).allSatisfy(row -> {
             assertThat(row.owner()).isIn("BC01", "BC02", "BC03", "BC04", "BC05", "BC06", "BC07",
                     "BC08", "BC09", "BC10", "BC11", "GLOBAL_REFERENCE", "SHARED_TECHNICAL");
-            assertThat(row.evidence()).contains(":", "CREATE TABLE");
+            assertThat(row.evidence()).contains(":").containsAnyOf("CREATE TABLE", "RENAME TO");
         });
     }
 
@@ -170,14 +174,17 @@ class PersistenceOwnershipTests {
 
     private static Set<String> migrationTables() throws IOException {
         Set<String> result = new HashSet<>();
-        for (Path migrationRoot : List.of(MIGRATION_ROOT, TENANT_MIGRATION_ROOT)) {
+        for (Path migrationRoot : List.of(MIGRATION_ROOT, TENANT_MIGRATION_ROOT, MIGRATION_PREPARATION_ROOT)) {
             try (Stream<Path> files = Files.list(migrationRoot)) {
-                for (Path file : files.filter(path -> path.getFileName().toString().matches("V\\d+__.*\\.sql"))
+                for (Path file : files.filter(path -> path.getFileName().toString()
+                        .matches("(V\\d+__|prepare-v\\d+-).*\\.sql"))
                         .sorted().toList()) {
-                    Matcher matcher = CREATED_TABLE.matcher(Files.readString(file));
-                    while (matcher.find()) {
-                        String table = (matcher.group(1) + "." + matcher.group(2)).toLowerCase(Locale.ROOT);
-                        result.add(table);
+                    String sql = Files.readString(file);
+                    for (Pattern pattern : List.of(CREATED_TABLE, RENAMED_TABLE)) {
+                        Matcher matcher = pattern.matcher(sql);
+                        while (matcher.find()) {
+                            result.add((matcher.group(1) + "." + matcher.group(2)).toLowerCase(Locale.ROOT));
+                        }
                     }
                 }
             }

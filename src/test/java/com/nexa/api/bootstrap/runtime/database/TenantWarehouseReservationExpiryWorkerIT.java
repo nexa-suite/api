@@ -293,6 +293,9 @@ class TenantWarehouseReservationExpiryWorkerIT extends PostgresIntegrationSuppor
 
 	private void expire(UUID tenantId, UUID workspaceId) {
 		expiryWorker.inTransaction(tenantId, workspaceId, (tenantJdbc, transactionManager) -> {
+			assertThat(tenantJdbc.queryForObject("""
+					select has_column_privilege(current_user, 'warehouse.inventory_lot_record', 'temperature_value', 'SELECT')
+					""", Boolean.class)).isFalse();
 			var persistence = new WarehouseReservationPersistenceAdapter(tenantJdbc,
 					changeEvents.bindTo(tenantJdbc), transactionManager);
 			persistence.expireReservationsForScope(tenantId, workspaceId);
@@ -308,6 +311,12 @@ class TenantWarehouseReservationExpiryWorkerIT extends PostgresIntegrationSuppor
 				+ "where id=(select lot_id from warehouse.inventory_reservation_allocation a "
 				+ "join warehouse.inventory_reservation_line l on l.id=a.reservation_line_id "
 				+ "where l.reservation_id=?)", BigDecimal.class, reservationId)).isEqualByComparingTo(reservedQuantity);
+		assertThat(tenantJdbc.queryForObject("""
+				select lot.stock_quantity from warehouse.inventory_lot lot
+				join warehouse.inventory_reservation_allocation a on a.lot_id=lot.id
+				join warehouse.inventory_reservation_line l on l.id=a.reservation_line_id
+				where l.reservation_id=?
+				""", BigDecimal.class, reservationId)).isEqualByComparingTo("10");
 	}
 
 	private static void assertExpiryEvidence(JdbcTemplate tenantJdbc, UUID reservationId, UUID lotId) {

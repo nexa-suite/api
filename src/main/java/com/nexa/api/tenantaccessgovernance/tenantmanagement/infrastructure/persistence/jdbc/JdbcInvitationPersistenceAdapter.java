@@ -268,7 +268,7 @@ public class JdbcInvitationPersistenceAdapter implements InvitationPersistencePo
 				+ "(membership_id,tenant_id,workspace_id,role_id,assigned_at) "
 				+ "select ?,?,?,r.id,? from tenant_management.role_definition r "
 				+ "where r.tenant_id is null and r.code=lower(?) and r.status='ACTIVE' "
-				+ "on conflict (membership_id,role_id) do nothing",
+				+ "on conflict do nothing",
 				membershipId, uuid(tenantId), uuid(workspaceId), Timestamp.from(now), role);
 	}
 

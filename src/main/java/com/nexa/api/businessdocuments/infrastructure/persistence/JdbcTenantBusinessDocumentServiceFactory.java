@@ -43,7 +43,7 @@ public final class JdbcTenantBusinessDocumentServiceFactory implements TenantBus
                 Objects.requireNonNull(tenantProjections, "Tenant document projection query is required"),
                 Objects.requireNonNull(tenantCustomerAccounts, "Tenant customer account query is required"),
                 null, Objects.requireNonNull(tenantWarehouseAccess, "Tenant Warehouse access snapshot is required"),
-                null, Objects.requireNonNull(tenantCanonicalOutbox, "Tenant canonical outbox is required"));
+                null, Objects.requireNonNull(tenantCanonicalOutbox, "Tenant canonical outbox is required"), true, false);
         return service;
     }
 
@@ -52,7 +52,7 @@ public final class JdbcTenantBusinessDocumentServiceFactory implements TenantBus
                                                     CanonicalOutboxPort tenantCanonicalOutbox) {
         return new JdbcBusinessDocumentCommands(
                 Objects.requireNonNull(tenantJdbc, "Tenant JDBC session is required"),
-                Objects.requireNonNull(tenantCanonicalOutbox, "Tenant canonical outbox is required"));
+                Objects.requireNonNull(tenantCanonicalOutbox, "Tenant canonical outbox is required"), true);
     }
 
     @Override
@@ -67,6 +67,6 @@ public final class JdbcTenantBusinessDocumentServiceFactory implements TenantBus
                 noHumanSubjectLookup,
                 Objects.requireNonNull(tenantProjections, "Tenant document projection query is required"),
                 Objects.requireNonNull(tenantCustomerAccounts, "Tenant customer account query is required"),
-                null, null, null, Objects.requireNonNull(tenantCanonicalOutbox, "Tenant canonical outbox is required"));
+                null, null, null, Objects.requireNonNull(tenantCanonicalOutbox, "Tenant canonical outbox is required"), true, true);
     }
 }

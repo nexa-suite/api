@@ -1,6 +1,7 @@
 package com.nexa.api.bootstrap.runtime.database;
 
 import com.nexa.api.support.CentralMigrationTestBootstrap;
+import com.nexa.api.support.DeliveryAcceptanceEvidenceFixture;
 import com.nexa.api.bootstrap.runtime.database.tenant.HikariTenantBusinessDatabaseDataSourceFactory;
 import com.nexa.api.bootstrap.runtime.database.tenant.JdbcTenantBusinessDatabaseAuthority;
 import com.nexa.api.bootstrap.runtime.database.tenant.JdbcTenantBusinessDatabaseBindingRegistry;
@@ -450,6 +451,37 @@ class TenantBusinessDatabaseRouterIT {
 				CENTRAL_RUNTIME_PASSWORD)).isInstanceOf(SQLException.class);
 		assertThatThrownBy(() -> DriverManager.getConnection(CENTRAL.getJdbcUrl(), RUNTIME_USERNAME,
 				TENANT_A_RUNTIME_PASSWORD)).isInstanceOf(SQLException.class);
+	}
+
+	@Test
+	void deliveryEvidenceAndTokenTransitionsStayInTheirPhysicalTenantDatabase() {
+		TenantRecord tenantA = fixture.tenantA();
+		TenantRecord tenantB = fixture.tenantB();
+		var evidenceA = DeliveryAcceptanceEvidenceFixture.seedWithBuyer(
+				tenantAAdmin, tenantA.tenantId().value(), tenantA.workspaceId().value());
+		var evidenceB = DeliveryAcceptanceEvidenceFixture.seedWithBuyer(
+				tenantBAdmin, tenantB.tenantId().value(), tenantB.workspaceId().value());
+		try (TenantBusinessDatabaseRouter router = router(new CountingFactory(credentialsFor(fixture, false)))) {
+			router.inTransaction(resolveContext(tenantA), scoped -> {
+				assertThat(scoped.queryForList("SELECT id FROM logistics.buyer_receipt_fact WHERE id IN (?,?)",
+						UUID.class, evidenceA.get("receipt"), evidenceB.get("receipt"))).containsExactly(evidenceA.get("receipt"));
+				String expireToken = "UPDATE logistics.delivery_handoff_token SET status='EXPIRED' WHERE id=?";
+				assertThat(scoped.update(expireToken, evidenceB.get("activeToken"))).isZero();
+				assertThat(scoped.update(expireToken, evidenceA.get("activeToken"))).isEqualTo(1);
+				return null;
+			});
+			router.inTransaction(resolveContext(tenantB), scoped -> {
+				assertThat(scoped.queryForList("SELECT id FROM logistics.buyer_receipt_fact WHERE id IN (?,?)",
+						UUID.class, evidenceA.get("receipt"), evidenceB.get("receipt"))).containsExactly(evidenceB.get("receipt"));
+				assertThat(scoped.queryForObject("SELECT status FROM logistics.delivery_handoff_token WHERE id=?",
+						String.class, evidenceB.get("activeToken"))).isEqualTo("ACTIVE");
+				return null;
+			});
+		}
+		assertThat(tenantAAdmin.queryForObject("SELECT status FROM logistics.delivery_handoff_token WHERE id=?",
+				String.class, evidenceA.get("activeToken"))).isEqualTo("EXPIRED");
+		assertThat(centralAdmin.queryForList("SELECT id FROM logistics.buyer_receipt_fact WHERE id IN (?,?)",
+				UUID.class, evidenceA.get("receipt"), evidenceB.get("receipt"))).isEmpty();
 	}
 
 	@Test

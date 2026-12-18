@@ -59,4 +59,38 @@ No current API table is silently unclassified. Tables added by a future Flyway m
 
 ## Runtime proof
 
+In the central database, V204 moves assignments to
+`tenant_management.membership_role`. Forced RLS derives Tenant and Workspace
+from the membership. The invoker-security view `membership_role_definition`
+reconstructs the scoped SQL interface. Custom role assignments require
+compatible scope. Global templates and reserved roles keep their prior scope.
+The private `membership_company_owner` relation enforces uniqueness per
+Workspace, with forced RLS and no runtime grants. Assignment and permission
+changes continue to invalidate the affected authorization versions.
+
+In the physically isolated Tenant database, V52 forces direct scope policies on
+`warehouse.delivery_return_attempt` and `warehouse.delivery_return_receipt`.
+`warehouse.delivery_return_expectation` has a forced parent-scoped policy.
+Receipt foreign keys require both an expected SKU and the exact Tenant/Workspace
+of its attempt, while the original allocation-line scope FK remains in place.
+V53 keeps forced RLS on `catalog_management.product_family_image`, with scope
+derived from its owning family. The runtime keeps its existing image privileges.
+In the Tenant database, V54 derives the lot's scope from `warehouse.storage_zone`.
+Forced RLS filters the lot state and warehouse batch key. Existing child
+references keep native lot-ID foreign keys and check their original scope and,
+where present, warehouse and zone before writing. Invoker-security views expose
+the stock contract. The reservation expiry worker uses a view limited to the
+lot columns and quantity updates it requires.
+V55 forces attempt-derived scope on Tenant handoff tokens and Buyer receipts.
+Handoff issuance keys inherit token scope. A receipt requires the matching
+terminal handoff and Buyer account membership. POD writes validate the scoped
+receipt, delivery and attempt. Receipt replay reads append-only evidence under
+the existing scoped command lock.
+V56 forces parent-scoped RLS on the stored price items and promotion SKU
+associations. The owning price list or promotion must share its scope with the
+SKU. V57 forces Workspace- and anchor-derived scope on the stored business
+documents. Replacement, generation request, client and storage references
+require the same Workspace. Restricted workers use their existing grants
+on the stored row and retain explicit Tenant/Workspace predicates.
+
 `RlsRuntimeDatabaseIsolationIT` verifies missing scope, wrong tenant, wrong workspace, guessed foreign UUID, pooled-connection cleanup, stale claim fencing, and non-owner/non-BYPASSRLS runtime identity when PostgreSQL is available. `ModernPostgresMigrationTests` verifies the v0.16 forced-policy inventory, `USING`, `WITH CHECK`, lease columns, financial snapshots, and fresh PostgreSQL 18 construction. V91 temporarily removes `FORCE` only for its owner-controlled transactional compatibility backfill, then restores it before commit; this requires real PostgreSQL execution for certification.
