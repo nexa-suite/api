@@ -191,12 +191,28 @@ case "${MVNW_PASSWORD:+has-password}" in
 has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
-if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
-  verbose "Found wget ... using wget"
-  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch $distributionUrl"
-elif [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
+if [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
   verbose "Found curl ... using curl"
-  curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch $distributionUrl"
+  download_with_curl() {
+    curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} --show-error --fail --location \
+      --retry 4 --retry-delay 3 --connect-timeout 20 --max-time 180 \
+      -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$1"
+  }
+  if ! download_with_curl "$distributionUrl"; then
+    # The two Maven Central endpoints serve the same pinned distribution.
+    case "$distributionUrl" in
+      https://repo.maven.apache.org/maven2/*)
+        [ -n "${distributionSha256Sum-}" ] || die "curl: Failed to fetch $distributionUrl"
+        alternateUrl="https://repo1.maven.org/maven2/${distributionUrl#https://repo.maven.apache.org/maven2/}"
+        verbose "Retrying the checksum-pinned Maven distribution using the second Maven Central endpoint"
+        download_with_curl "$alternateUrl" || die "curl: Failed to fetch Maven distribution from both Maven Central endpoints"
+        ;;
+      *) die "curl: Failed to fetch $distributionUrl" ;;
+    esac
+  fi
+elif [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
+  verbose "Found wget ... using wget"
+  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} --tries=5 --waitretry=3 "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch $distributionUrl"
 elif set_java_home; then
   verbose "Falling back to use Java to download"
   javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"
