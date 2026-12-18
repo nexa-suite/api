@@ -166,6 +166,7 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		var legacyCatalogAndDocuments = catalogAndDocuments(admin);
 		var legacyBacking = inventoryBacking(admin);
 		var legacyPromotionTargets = promotionTargets(admin);
+		var legacyAllocationEvents = admin.queryForList("SELECT * FROM warehouse.physical_allocation_event ORDER BY id");
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.migrate(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity)).doesNotThrowAnyException();
 		try (Connection connection = DriverManager.getConnection(
@@ -209,6 +210,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertInventoryBackingScope(jdbcUrl, admin, returns, otherReturns);
 		assertThat(promotionTargets(admin)).isEqualTo(legacyPromotionTargets);
 		assertPromotionTargetScope(jdbcUrl, admin, returns, otherReturns);
+		assertThat(admin.queryForList("SELECT * FROM warehouse.physical_allocation_event ORDER BY id")).isEqualTo(legacyAllocationEvents);
+		assertAllocationEventScope(jdbcUrl, returns, otherReturns);
 		com.nexa.api.support.NormalizationAudit.verify(admin, "commercial", Set.of(
 				"warehouse.delivery_return_expectation", "catalog_management.product_family_image",
 				"warehouse.inventory_lot_record", "logistics.delivery_handoff_token_record",
@@ -218,7 +221,10 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				"warehouse.inventory_backing_line_record", "warehouse.inventory_backing_position_record",
 				"catalog_management.sku_price_record", "catalog_management.promotion_category_record",
 				"catalog_management.promotion_product_record", "catalog_management.promotion_client_account_record",
-				"catalog_management.promotion_rule_record"));
+				"catalog_management.promotion_rule_record", "sales.purchase_request_event_record",
+				"sales.sales_order_event_record", "logistics.dispatch_event_record", "logistics.fulfillment_event_record",
+				"warehouse.physical_allocation_event_record", "warehouse.inventory_transfer_history_record",
+				"logistics.delivery_load_event_record"));
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.verify(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity, credentialReference))
 				.doesNotThrowAnyException();
@@ -227,6 +233,24 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertRoleInheritanceRejected(tenantDirectory, tenantId, workspaceId, databaseIdentity,
 				credentialReference, "nexa_migrator");
 		assertUnexpectedColumnGrantsRejected();
+	}
+
+	private static void assertAllocationEventScope(String jdbcUrl, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM warehouse.physical_allocation_event", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM warehouse.physical_allocation_event", UUID.class))
+					.containsExactly(ids.get("allocationEvent"));
+			assertThat(scoped.update("UPDATE warehouse.physical_allocation_event SET reason='foreign' WHERE id=?",
+					other.get("allocationEvent"))).isZero();
+			assertSqlState("23503", () -> scoped.update("""
+					INSERT INTO warehouse.physical_allocation_event (id,tenant_id,workspace_id,physical_allocation_id,event_type,actor_membership_id,occurred_at)
+					VALUES (?,?,?,?,'CONSUMED',?,now())
+					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("allocation"), ids.get("actor")));
+		}
 	}
 
 	private static Map<String, java.util.List<Map<String, Object>>> promotionTargets(JdbcTemplate jdbc) {
@@ -681,7 +705,7 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		Map<String, UUID> ids = new HashMap<>(Map.of("tenant", tenant, "workspace", workspace));
 		for (String key : Set.of("backing", "commitment", "allocation", "actor", "attempt", "sku", "otherSku",
 				"category", "brand", "family", "image", "removedImage", "warehouse", "zone", "lot", "line", "receipt",
-				"backingLine", "backingPosition")) {
+				"backingLine", "backingPosition", "allocationEvent")) {
 			ids.put(key, UUID.randomUUID());
 		}
 		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
@@ -749,6 +773,11 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				     fulfillment_id,status,allocated_at,consumed_at,created_at,updated_at,actor_membership_id,idempotency_key,request_hash)
 				VALUES (:allocation,:tenant,:workspace,gen_random_uuid(),:commitment,:backing,
 				        gen_random_uuid(),'CONSUMED',now(),now(),now(),now(),:actor,'v52-fixture',repeat('a',64))
+				""", ids);
+		sql.update("""
+				INSERT INTO warehouse.physical_allocation_event
+				    (id,tenant_id,workspace_id,physical_allocation_id,event_type,actor_membership_id,reason,occurred_at)
+				VALUES (:allocationEvent,:tenant,:workspace,:allocation,'CONSUMED',:actor,'Historical allocation event',now())
 				""", ids);
 		sql.update("""
 				INSERT INTO warehouse.physical_allocation_line

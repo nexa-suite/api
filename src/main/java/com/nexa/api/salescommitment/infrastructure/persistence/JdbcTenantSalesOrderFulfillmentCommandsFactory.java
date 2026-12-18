@@ -16,6 +16,6 @@ public final class JdbcTenantSalesOrderFulfillmentCommandsFactory
     @Override
     public SalesOrderFulfillmentCommands bindTo(JdbcTemplate tenantJdbc) {
         return new SalesOrderFulfillmentPersistenceAdapter(
-                Objects.requireNonNull(tenantJdbc, "Tenant JDBC session is required"));
+                Objects.requireNonNull(tenantJdbc, "Tenant JDBC session is required"), true);
     }
 }

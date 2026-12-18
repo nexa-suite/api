@@ -72,11 +72,13 @@ logistics.delivery_handoff_command	BC06	db/tenant-migration/V55__normalize_deliv
 logistics.delivery_incident	BC06	V19__create_logistics_tracking_and_evidence.sql:36 CREATE TABLE; V131 adds nullable authenticated reporter attribution for new source facts; historical rows remain unclassified.
 logistics.delivery_quantity_outcome	BC06	V91__fulfillment_financial_completion.sql:559 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.dispatch_event	BC06	V18__create_logistics_dispatch.sql:56 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.dispatch_event_record	BC06	db/tenant-migration/V62__normalize_business_event_scope.sql:105 RENAME TO; owning aggregate scope and event fact.
 logistics.dispatch_number_counter	BC06	V18__create_logistics_dispatch.sql:3 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.dispatch_order	BC06	V18__create_logistics_dispatch.sql:14 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.fulfillment	BC06	V91__fulfillment_financial_completion.sql:173 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.fulfillment_command_idempotency	SHARED_TECHNICAL	V91__fulfillment_financial_completion.sql:250 CREATE TABLE; explicit shared technical idempotency table.
 logistics.fulfillment_event	BC06	V91__fulfillment_financial_completion.sql:273 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+logistics.fulfillment_event_record	BC06	db/tenant-migration/V62__normalize_business_event_scope.sql:151 RENAME TO; owning aggregate scope and event fact.
 logistics.fulfillment_line	BC06	V91__fulfillment_financial_completion.sql:204 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.operational_handoff_note	BC06	V36__create_business_commerce_foundations.sql:308 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 logistics.picking_discrepancy	BC06	V91__fulfillment_financial_completion.sql:333 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -143,10 +145,12 @@ sales.purchase_request_draft_line	BC04	V41__create_canonical_purchase_request_dr
 sales.purchase_request_draft_route	BC04	V41__create_canonical_purchase_request_drafts.sql:76 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_draft_warehouse_selection	BC04	V41__create_canonical_purchase_request_drafts.sql:91 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_event	BC04	V11__create_purchase_requests.sql:45 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+sales.purchase_request_event_record	BC04	db/tenant-migration/V62__normalize_business_event_scope.sql:18 RENAME TO; owning aggregate scope and event fact.
 sales.purchase_request_line	BC04	V11__create_purchase_requests.sql:27 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_material_change	BC04	V104__close_purchase_request_material_changes.sql:29 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.sales_order	BC04	V13__create_sales_orders.sql:11 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.sales_order_event	BC04	V13__create_sales_orders.sql:76 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+sales.sales_order_event_record	BC04	db/tenant-migration/V62__normalize_business_event_scope.sql:61 RENAME TO; owning aggregate scope and event fact.
 sales.sales_order_line	BC04	V13__create_sales_orders.sql:59 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.sales_order_sequence	BC04	V13__create_sales_orders.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.custom_field_definition	BC01	V29__create_tenant_administration_configuration.sql:141 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -201,9 +205,11 @@ warehouse.inventory_reservation_line	BC05	V16__create_inventory_reservations.sql
 warehouse.inventory_temperature_evaluation	BC05	V77__add_receiving_temperature_hold_and_disposition.sql:9 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_transfer	BC05	V80__add_safety_stock_and_inventory_transfers.sql:31 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_transfer_history	BC05	V103__warehouse_transfer_lifecycle.sql:83 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+warehouse.inventory_transfer_history_record	BC05	db/tenant-migration/V62__normalize_business_event_scope.sql:235 RENAME TO; owning aggregate scope and event fact.
 warehouse.physical_allocation	BC05	V91__fulfillment_financial_completion.sql:51 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.physical_allocation_command_idempotency	SHARED_TECHNICAL	V91__fulfillment_financial_completion.sql:150 CREATE TABLE; explicit shared technical idempotency table.
 warehouse.physical_allocation_event	BC05	V91__fulfillment_financial_completion.sql:124 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+warehouse.physical_allocation_event_record	BC05	db/tenant-migration/V62__normalize_business_event_scope.sql:194 RENAME TO; owning aggregate scope and event fact.
 warehouse.physical_allocation_line	BC05	V91__fulfillment_financial_completion.sql:89 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.reservation_shortage	BC05	V16__create_inventory_reservations.sql:26 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.safety_stock_policy	BC05	V80__add_safety_stock_and_inventory_transfers.sql:5 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -238,6 +244,7 @@ logistics.customer_instruction_revision	BC06	V134__customer_delivery_instruction
 logistics.delivery_load	BC06	V132__create_delivery_loads.sql:1 CREATE TABLE; current grouped Delivery assignment and dual-confirmation lifecycle.
 logistics.delivery_load_stop	BC06	V132__create_delivery_loads.sql:67 CREATE TABLE; current ordered Fulfillment-to-Delivery membership for grouped loads.
 logistics.delivery_load_event	BC06	V132__create_delivery_loads.sql:97 CREATE TABLE; append-only grouped-load decisions and compatibility attestations.
+logistics.delivery_load_event_record	BC06	db/tenant-migration/V62__normalize_business_event_scope.sql:279 RENAME TO; owning aggregate scope and event fact.
 logistics.delivery_load_command_idempotency	BC06	V132__create_delivery_loads.sql:140 CREATE TABLE; actor-scoped durable load command replay.
 logistics.delivery_execution_temperature_evidence	BC06	V139__record_delivery_execution_temperature_holds.sql:1 CREATE TABLE; immutable in-transit temperature, execution hold and disposition facts.
 logistics.delivery_execution_hold	BC06	V139__record_delivery_execution_temperature_holds.sql:19 CREATE TABLE; immutable in-transit temperature, execution hold and disposition facts.

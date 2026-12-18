@@ -84,6 +84,7 @@ NEXA_TENANT_DATABASE_PROVISIONER_PASSWORD=$tenant_database_provisioner_password
 NEXA_MINIO_ROOT_USER=$minio_root_user
 NEXA_MINIO_ROOT_PASSWORD=$minio_root_password
 NEXA_OBJECT_STORAGE_BUCKET=nexa-private
+NEXA_TENANT_BUSINESS_OBJECT_STORAGE_REGISTRY_DIRECTORY=/run/secrets/tenant-object-storage
 NEXA_MODERN_SPRING_PROFILE=local,minio
 NEXA_SECURITY_ISSUER=http://127.0.0.1:8080
 NEXA_SECURITY_AUDIENCE=nexa-local
@@ -332,6 +333,91 @@ SQL
 done
 [[ "$provision_state" == 'READY|READY|READY' ]] \
 	|| fail "Tenant binding, provisioning task, and Workspace anchor did not all reach READY within 45 minutes (last state: ${provision_state:-unknown})."
+
+# Provision storage only for the disposable CI tenant. A private descriptor is
+# required even for metadata reads; actual object access must prove the resource.
+resource_id="$(cat /proc/sys/kernel/random/uuid)"
+resource_bucket="nexa-tenant-${tenant_id//-/}"
+resource_access_key="tenant$(openssl rand -hex 8)"
+resource_secret_key="$(random_secret)"
+mask_secret "$resource_access_key"
+mask_secret "$resource_secret_key"
+
+if ! {
+    printf '%s\n' "$tenant_id" "$workspace_id" "$resource_id" "$resource_bucket" "$resource_access_key" "$resource_secret_key"
+    } | compose exec -T modern-minio sh -ec '
+        umask 077
+        IFS= read -r tenant
+        IFS= read -r workspace
+        IFS= read -r resource
+        IFS= read -r bucket
+        IFS= read -r access_key
+        IFS= read -r secret_key
+        policy_file="$(mktemp)"
+        trap '\''rm -f "$policy_file"'\'' EXIT
+        marker=".nexa-resource-identity/$resource"
+        probe="documents/$tenant/$workspace/ci-storage-probe"
+        mc alias set ci-admin http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+        mc mb "ci-admin/$bucket"
+        printf "%s\n%s\n" "$tenant" "$resource" | mc pipe "ci-admin/$bucket/$marker"
+        cat > "$policy_file" <<EOF
+{"Version":"2012-10-17","Statement":[
+  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::$bucket/documents/$tenant/*","arn:aws:s3:::$bucket/evidence/quarantine/$tenant/*"]},
+  {"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::$bucket/$marker"},
+  {"Effect":"Deny","Action":["s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::$bucket/.nexa-resource-identity/*"}
+]}
+EOF
+        mc admin user add ci-admin "$access_key" "$secret_key"
+        mc admin policy create ci-admin "$bucket" "$policy_file"
+        mc admin policy attach ci-admin "$bucket" --user "$access_key"
+        export MC_HOST_ci_tenant="http://$access_key:$secret_key@127.0.0.1:9000"
+        expected_marker="$(printf "%s\n%s" "$tenant" "$resource")"
+        [ "$(mc cat "ci_tenant/$bucket/$marker")" = "$expected_marker" ]
+        printf "%s" "ci-storage-probe" | mc pipe "ci_tenant/$bucket/$probe"
+        [ "$(mc cat "ci_tenant/$bucket/$probe")" = "ci-storage-probe" ]
+        mc rm --force "ci_tenant/$bucket/$probe"
+        if printf "%s\n%s\n" "$tenant" "$resource" | mc pipe "ci_tenant/$bucket/$marker"; then exit 1; fi
+        if mc rm --force "ci_tenant/$bucket/$marker"; then exit 1; fi
+        [ "$(mc cat "ci_tenant/$bucket/$marker")" = "$expected_marker" ]
+    ' >/dev/null 2>&1; then
+    fail 'Disposable Tenant object storage provisioning or scoped policy verification failed.'
+fi
+
+compose --profile ci-tenant-storage up -d --no-deps modern-tenant-storage-proxy
+storage_ready=0
+for _ in $(seq 1 30); do
+    if compose exec -T modern-api curl --fail --silent --max-time 3 http://127.0.0.1:19000/minio/health/ready >/dev/null 2>&1; then
+        storage_ready=1
+        break
+    fi
+    sleep 2
+done
+[[ "$storage_ready" == 1 ]] || fail 'Disposable Tenant object storage proxy did not reach readiness.'
+
+if ! {
+    printf 'tenant-id=%s\nresource-id=%s\nrevision=1\nstate=READY\n' "$tenant_id" "$resource_id"
+    printf 'endpoint=http://127.0.0.1:19000\nbucket=%s\nregion=us-east-1\n' "$resource_bucket"
+    printf 'access-key=%s\nsecret-key=%s\n' "$resource_access_key" "$resource_secret_key"
+    } | docker run --rm -i --network none --user 0:0 --read-only \
+        --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+        --security-opt no-new-privileges \
+        -v nexa-modern-tenant-object-storage-registry:/registry alpine:3.22 sh -ec '
+            umask 077
+            [ ! -L /registry ] && [ -d /registry ]
+            destination="/registry/$1.properties"
+            [ ! -e "$destination" ] && [ ! -L "$destination" ]
+            temporary="$(mktemp /registry/.descriptor.XXXXXX)"
+            trap '\''rm -f "$temporary"'\'' EXIT
+            cat > "$temporary"
+            chmod 600 "$temporary"
+            chown 10001:10001 "$temporary" /registry
+            chmod 700 /registry
+            mv "$temporary" "$destination"
+        ' sh "$tenant_id"; then
+    fail 'Disposable Tenant object storage registry could not be published.'
+fi
+unset resource_access_key resource_secret_key
+printf '%s\n' 'Provisioned and verified disposable Tenant-specific object storage.'
 
 maven_image="$(sed -n '1{s/^FROM //;s/ AS build$//;p;}' Dockerfile)"
 [[ "$maven_image" =~ @sha256:[0-9a-f]{64}$ ]] || fail 'API Dockerfile does not pin its Maven image by digest.'

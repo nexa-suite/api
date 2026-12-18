@@ -36,4 +36,4 @@ if [ -f "$pid_file" ] && [ ! -L "$pid_file" ]; then
 	rm -f -- "$pid_file"
 fi
 
-exec docker compose --env-file "$env_file" -f "$compose_file" down
+exec docker compose --env-file "$env_file" -f "$compose_file" --profile ci-tenant-storage down

@@ -160,10 +160,12 @@ services:
       NEXA_CLAMAV_HOST: ${NEXA_CLAMAV_HOST:-modern-clamav}
       NEXA_CLAMAV_PORT: ${NEXA_CLAMAV_PORT:-3310}
       NEXA_TENANT_BUSINESS_LOCAL_CREDENTIALS_DIRECTORY: /run/secrets/tenant-databases
+      NEXA_TENANT_BUSINESS_OBJECT_STORAGE_REGISTRY_DIRECTORY: ${NEXA_TENANT_BUSINESS_OBJECT_STORAGE_REGISTRY_DIRECTORY:-}
     volumes:
       - ../../.local-keys/access-token-public.pem:/run/secrets/nexa_access_token_public:ro
       - ../../.local-keys/access-token-private.pem:/run/secrets/nexa_access_token_private:ro
       - nexa-modern-tenant-runtime-credentials:/run/secrets/tenant-databases:ro
+      - nexa-modern-tenant-object-storage-registry:/run/secrets/tenant-object-storage:ro
       - nexa-modern-object-storage:/app/.local-object-storage
     depends_on:
       modern-object-storage-init:
@@ -229,6 +231,22 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 20
+
+  # CI uses loopback HTTP for its disposable tenant-specific storage resource.
+  modern-tenant-storage-proxy:
+    profiles: [ci-tenant-storage]
+    image: alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
+    network_mode: service:modern-api
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["TCP-LISTEN:19000,bind=127.0.0.1,reuseaddr,fork", "TCP:modern-minio:9000"]
+    depends_on:
+      modern-api:
+        condition: service_healthy
+      modern-minio:
+        condition: service_healthy
 
   modern-clamav:
     image: clamav/clamav-debian:1.4.7
@@ -328,6 +346,8 @@ networks:
 volumes:
   nexa-modern-tenant-runtime-credentials:
     name: nexa-modern-tenant-runtime-credentials
+  nexa-modern-tenant-object-storage-registry:
+    name: nexa-modern-tenant-object-storage-registry
   nexa-modern-postgres-data:
     name: nexa-modern-postgres-data
   nexa-modern-object-storage:

@@ -205,7 +205,12 @@ these versions and capabilities:
 - V61 normalizes Promotion categories, products, Client Accounts and rules.
   Target links retain native existence keys and require the Promotion scope.
 
-Drain the old API before applying the candidate migrations through V61.
+- V62 normalizes seven event/history relations. Each event inherits the scope
+  of its owning purchase request, sales order, allocation, dispatch,
+  fulfillment, inventory transfer or delivery load. Historical events and
+  transfer/load sequence uniqueness are preserved.
+
+Drain the old API before applying the candidate migrations through V62.
 Validate the new binding before starting the candidate. V54 locks the lot and
 referencing tables while it builds and validates the replacement keys. V55
 locks the evidence tables and their parents while it validates their links.
@@ -321,6 +326,12 @@ path. Do not change the runtime user or relax permissions to make access work.
 Keep private bindings out of tracked source and build artifacts; copy them only
 to a backup destination explicitly approved for secrets. No existing Tenant
 bucket, credential or marker is provisioned by this change.
+Modern Compose mounts `nexa-modern-tenant-object-storage-registry` read-only at
+`/run/secrets/tenant-object-storage`. The GitHub fixture alone generates a
+dedicated bucket, limited credentials and identity marker, verifies the scoped
+object policy, and starts a pinned loopback-only proxy for the disposable MinIO
+service. Existing local resources require explicit operator provisioning.
+
 Each `<tenant-uuid>.properties` file must be owned by that same user, mode
 `0600` or `0400`, with no symlinks. It contains exactly these properties:
 

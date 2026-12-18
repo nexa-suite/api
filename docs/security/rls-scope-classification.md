@@ -99,5 +99,9 @@ base-price scope and preserves the temporal exclusion constraint.
 V61 forces Promotion-derived scope for targets and rules and validates
 the referenced target within the same Workspace. Compatibility views use
 invoker security and preserve the scoped application interface.
+V62 forces parent-derived scope for seven event and history records, retains
+native parent references and preserves scoped sequence uniqueness and worker
+insert grants. The sales order event idempotent write resolves the scoped
+parent before inserting the physical record.
 
 `RlsRuntimeDatabaseIsolationIT` verifies missing scope, wrong tenant, wrong workspace, guessed foreign UUID, pooled-connection cleanup, stale claim fencing, and non-owner/non-BYPASSRLS runtime identity when PostgreSQL is available. `ModernPostgresMigrationTests` verifies the v0.16 forced-policy inventory, `USING`, `WITH CHECK`, lease columns, financial snapshots, and fresh PostgreSQL 18 construction. V91 temporarily removes `FORCE` only for its owner-controlled transactional compatibility backfill, then restores it before commit; this requires real PostgreSQL execution for certification.

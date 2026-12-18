@@ -25,8 +25,17 @@ import java.util.UUID;
 public class SalesOrderFulfillmentPersistenceAdapter
         implements SalesOrderFulfillmentQuery, SalesOrderFulfillmentCommands {
     private final JdbcTemplate jdbc;
+    private final boolean tenantBound;
 
-    public SalesOrderFulfillmentPersistenceAdapter(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    @org.springframework.beans.factory.annotation.Autowired
+    public SalesOrderFulfillmentPersistenceAdapter(JdbcTemplate jdbc) {
+        this(jdbc, false);
+    }
+
+    SalesOrderFulfillmentPersistenceAdapter(JdbcTemplate jdbc, boolean tenantBound) {
+        this.jdbc = jdbc;
+        this.tenantBound = tenantBound;
+    }
 
     @Override
     public Snapshot get(UUID tenantId, UUID workspaceId, UUID salesOrderId) {
@@ -149,9 +158,19 @@ public class SalesOrderFulfillmentPersistenceAdapter
             throw new CommercialBusinessException("SALES_ORDER_CONCURRENCY_CONFLICT");
         }
         UUID eventId = UUID.nameUUIDFromBytes((salesOrderId + "|" + target).getBytes(StandardCharsets.UTF_8));
-        jdbc.update("insert into sales.sales_order_event(id,sales_order_id,tenant_id,workspace_id,actor_membership_id,event_type,from_status,to_status,reason,occurred_at) values (?,?,?,?,?,?,?,?,?,?) on conflict (id) do nothing",
-                eventId, salesOrderId, tenantId, workspaceId, actorMembershipId, "SALES_ORDER_STATUS_CHANGED",
-                current.status(), target, bounded(reason), Timestamp.from(occurredAt));
+        if (tenantBound) {
+            jdbc.update("""
+                    insert into sales.sales_order_event_record
+                        (id,sales_order_id,actor_membership_id,event_type,from_status,to_status,reason,occurred_at)
+                    select ?,o.id,?,'SALES_ORDER_STATUS_CHANGED',?,?,?,? from sales.sales_order o
+                    where o.id=? and o.tenant_id=? and o.workspace_id=? on conflict (id) do nothing
+                    """, eventId, actorMembershipId, current.status(), target, bounded(reason), Timestamp.from(occurredAt),
+                    salesOrderId, tenantId, workspaceId);
+        } else {
+            jdbc.update("insert into sales.sales_order_event(id,sales_order_id,tenant_id,workspace_id,actor_membership_id,event_type,from_status,to_status,reason,occurred_at) values (?,?,?,?,?,?,?,?,?,?) on conflict (id) do nothing",
+                    eventId, salesOrderId, tenantId, workspaceId, actorMembershipId, "SALES_ORDER_STATUS_CHANGED",
+                    current.status(), target, bounded(reason), Timestamp.from(occurredAt));
+        }
     }
 
     private static void requireStatus(Snapshot snapshot, String expected) {
