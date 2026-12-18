@@ -75,6 +75,8 @@ class MembershipRoleNormalizationIT {
             beforeA = authorization.resolve(a.request(a.owner()));
 
             CentralMigrationTestBootstrap.migrateMembershipRoles(DATABASE);
+            com.nexa.api.support.NormalizationAudit.verify(admin, "central",
+                    Set.of("tenant_management.membership_role", "tenant_management.membership_company_owner"));
             assertThat(admin.queryForList("""
                     SELECT * FROM tenant_management.membership_role_definition ORDER BY membership_id, role_id
                     """)).isEqualTo(legacy);

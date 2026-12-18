@@ -192,9 +192,25 @@ public class CatalogSkuPersistenceBootstrap {
         UUID variantId = null;
         if (variantMapping != null) {
             variantId = UUID.nameUUIDFromBytes((tenantId + ":" + workspaceId + ":variant:" + variantMapping.variantCode()).getBytes(StandardCharsets.UTF_8));
-            targetJdbc.update("insert into catalog_management.product_variant (id,tenant_id,workspace_id,family_id,variant_code,name,description,status,version,created_at,updated_at) values (?,?,?,?,?,?,?,'ACTIVE',0,?,?) "
-                            + (exactTenantScope ? "on conflict (tenant_id,workspace_id,variant_code) do nothing" : "on conflict (tenant_id,workspace_id,variant_code) do update set family_id=excluded.family_id,name=excluded.name,updated_at=excluded.updated_at"),
-                    variantId, tenantId, workspaceId, familyId, variantMapping.variantCode(), variantMapping.variantName(), "Variante comercial revisada de " + familyName, rs.getTimestamp("created_at"), rs.getTimestamp("updated_at"));
+            if (exactTenantScope) {
+                // Serialize repeated fixture mappings for one code. The tenant view inserts the
+                // normalized variant and its unique workspace code in the same transaction.
+                targetJdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", (rows, n) -> rows.getObject(1),
+                        tenantId + "|" + workspaceId + "|variant-fixture|" + variantMapping.variantCode());
+                targetJdbc.update("""
+                        insert into catalog_management.product_variant
+                            (id,tenant_id,workspace_id,family_id,variant_code,name,description,status,version,created_at,updated_at)
+                        select ?,?,?,?,?,?,?,'ACTIVE',0,?,?
+                        where not exists (select 1 from catalog_management.product_variant where tenant_id=? and workspace_id=? and variant_code=?)
+                        """, variantId, tenantId, workspaceId, familyId, variantMapping.variantCode(),
+                        variantMapping.variantName(), "Variante comercial revisada de " + familyName,
+                        rs.getTimestamp("created_at"), rs.getTimestamp("updated_at"), tenantId, workspaceId, variantMapping.variantCode());
+            } else {
+                targetJdbc.update("insert into catalog_management.product_variant (id,tenant_id,workspace_id,family_id,variant_code,name,description,status,version,created_at,updated_at) values (?,?,?,?,?,?,?,'ACTIVE',0,?,?) "
+                                + "on conflict (tenant_id,workspace_id,variant_code) do update set family_id=excluded.family_id,name=excluded.name,updated_at=excluded.updated_at",
+                        variantId, tenantId, workspaceId, familyId, variantMapping.variantCode(), variantMapping.variantName(),
+                        "Variante comercial revisada de " + familyName, rs.getTimestamp("created_at"), rs.getTimestamp("updated_at"));
+            }
             VariantIdentity variant = targetJdbc.query("select id,family_id,name,status from catalog_management.product_variant where tenant_id=? and workspace_id=? and variant_code=?",
                     (r, n) -> new VariantIdentity(r.getObject("id", UUID.class), r.getObject("family_id", UUID.class), r.getString("name"), r.getString("status")),
                     tenantId, workspaceId, variantMapping.variantCode()).stream().findFirst()
@@ -229,7 +245,18 @@ public class CatalogSkuPersistenceBootstrap {
                 throw new IllegalStateException("Existing Tenant catalog SKU does not match reviewed fixture mapping");
             }
         }
-        targetJdbc.update("insert into catalog_management.sku_price (id,tenant_id,workspace_id,sku_id,amount,currency,valid_from,valid_until,source_code,source_description,version,created_at,cancelled_at) select pp.id,pp.tenant_id,pp.workspace_id,pp.product_id,pp.amount,pp.currency,pp.valid_from,pp.valid_until,pp.source_code,pp.source_description,pp.version,pp.created_at,pp.cancelled_at from catalog_management.product_price pp where pp.tenant_id=? and pp.workspace_id=? and pp.product_id=? on conflict (id) do nothing", tenantId, workspaceId, productId);
+        if (exactTenantScope) {
+            targetJdbc.update("""
+                    insert into catalog_management.sku_price_record
+                        (id,sku_id,amount,currency,valid_from,valid_until,source_code,source_description,version,created_at,cancelled_at)
+                    select pp.id,pp.product_id,pp.amount,pp.currency,pp.valid_from,pp.valid_until,pp.source_code,
+                        pp.source_description,pp.version,pp.created_at,pp.cancelled_at
+                    from catalog_management.product_price pp
+                    where pp.tenant_id=? and pp.workspace_id=? and pp.product_id=? on conflict (id) do nothing
+                    """, tenantId, workspaceId, productId);
+        } else {
+            targetJdbc.update("insert into catalog_management.sku_price (id,tenant_id,workspace_id,sku_id,amount,currency,valid_from,valid_until,source_code,source_description,version,created_at,cancelled_at) select pp.id,pp.tenant_id,pp.workspace_id,pp.product_id,pp.amount,pp.currency,pp.valid_from,pp.valid_until,pp.source_code,pp.source_description,pp.version,pp.created_at,pp.cancelled_at from catalog_management.product_price pp where pp.tenant_id=? and pp.workspace_id=? and pp.product_id=? on conflict (id) do nothing", tenantId, workspaceId, productId);
+        }
         targetJdbc.update("insert into catalog_management.promotion_sku (promotion_id,tenant_id,workspace_id,sku_id) select promotion_id,tenant_id,workspace_id,product_id from catalog_management.promotion_product where tenant_id=? and workspace_id=? and product_id=? on conflict do nothing", tenantId, workspaceId, productId);
     }
 

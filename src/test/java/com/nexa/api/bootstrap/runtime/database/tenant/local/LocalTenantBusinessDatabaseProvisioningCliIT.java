@@ -164,6 +164,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		seedCatalogAndDocuments(admin, returns, firstAccountId, firstBuyerMembershipId, "12.3456");
 		seedCatalogAndDocuments(admin, otherReturns, secondAccountId, secondBuyerMembershipId, "98.7654");
 		var legacyCatalogAndDocuments = catalogAndDocuments(admin);
+		var legacyBacking = inventoryBacking(admin);
+		var legacyPromotionTargets = promotionTargets(admin);
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.migrate(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity)).doesNotThrowAnyException();
 		try (Connection connection = DriverManager.getConnection(
@@ -203,6 +205,20 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertMigratedDeliveryEvidence(jdbcUrl, admin, delivery, otherDelivery);
 		assertThat(catalogAndDocuments(admin)).isEqualTo(legacyCatalogAndDocuments);
 		assertCatalogAndDocumentScope(jdbcUrl, admin, returns, otherReturns);
+		assertThat(inventoryBacking(admin)).isEqualTo(legacyBacking);
+		assertInventoryBackingScope(jdbcUrl, admin, returns, otherReturns);
+		assertThat(promotionTargets(admin)).isEqualTo(legacyPromotionTargets);
+		assertPromotionTargetScope(jdbcUrl, admin, returns, otherReturns);
+		com.nexa.api.support.NormalizationAudit.verify(admin, "commercial", Set.of(
+				"warehouse.delivery_return_expectation", "catalog_management.product_family_image",
+				"warehouse.inventory_lot_record", "logistics.delivery_handoff_token_record",
+				"logistics.buyer_receipt_record", "catalog_management.price_list_item_record",
+				"catalog_management.promotion_sku_record", "business_documents.business_document_record",
+				"catalog_management.product_variant_record", "catalog_management.product_variant_code_key",
+				"warehouse.inventory_backing_line_record", "warehouse.inventory_backing_position_record",
+				"catalog_management.sku_price_record", "catalog_management.promotion_category_record",
+				"catalog_management.promotion_product_record", "catalog_management.promotion_client_account_record",
+				"catalog_management.promotion_rule_record"));
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.verify(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity, credentialReference))
 				.doesNotThrowAnyException();
@@ -213,9 +229,83 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertUnexpectedColumnGrantsRejected();
 	}
 
+	private static Map<String, java.util.List<Map<String, Object>>> promotionTargets(JdbcTemplate jdbc) {
+		return Map.of("categories", jdbc.queryForList("SELECT * FROM catalog_management.promotion_category ORDER BY promotion_id,category_id"),
+				"products", jdbc.queryForList("SELECT * FROM catalog_management.promotion_product ORDER BY promotion_id,product_id"),
+				"customers", jdbc.queryForList("SELECT * FROM catalog_management.promotion_client_account ORDER BY promotion_id,client_account_id"),
+				"rules", jdbc.queryForList("SELECT * FROM catalog_management.promotion_rule ORDER BY id"));
+	}
+
+	private static void assertPromotionTargetScope(String jdbcUrl, JdbcTemplate admin, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		for (String relation : Set.of("promotion_category", "promotion_product", "promotion_client_account", "promotion_rule")) {
+			assertThat(admin.queryForList("""
+					SELECT attname FROM pg_attribute WHERE attrelid=CAST(? AS regclass) AND attnum>0 AND NOT attisdropped
+					""", String.class, "catalog_management." + relation + "_record")).doesNotContain("tenant_id", "workspace_id");
+		}
+		assertSqlState("23503", () -> admin.update("""
+				INSERT INTO catalog_management.promotion_category_record (promotion_id,category_id) VALUES (?,?)
+				""", ids.get("promotion"), other.get("category")));
+		assertSqlState("23503", () -> admin.update("""
+				INSERT INTO catalog_management.promotion_product_record (promotion_id,product_id) VALUES (?,?)
+				""", ids.get("promotion"), other.get("product")));
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(promotionTargets(scoped).values()).allSatisfy(rows -> assertThat(rows).isEmpty());
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(promotionTargets(scoped).values()).allSatisfy(rows -> assertThat(rows).hasSize(1));
+			assertThat(scoped.queryForObject("SELECT rule_value FROM catalog_management.promotion_rule", String.class))
+					.isEqualTo("25.50");
+			assertThat(scoped.update("DELETE FROM catalog_management.promotion_rule WHERE id=?", other.get("promotionRule")))
+					.isZero();
+		}
+	}
+
+	private static Map<String, java.util.List<Map<String, Object>>> inventoryBacking(JdbcTemplate jdbc) {
+		return Map.of("lines", jdbc.queryForList("SELECT * FROM warehouse.inventory_backing_line ORDER BY id"),
+				"positions", jdbc.queryForList("SELECT * FROM warehouse.inventory_backing_position ORDER BY id"));
+	}
+
+	private static void assertInventoryBackingScope(String jdbcUrl, JdbcTemplate admin, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		for (String relation : Set.of("warehouse.inventory_backing_line_record", "warehouse.inventory_backing_position_record")) {
+			assertThat(admin.queryForList("""
+					SELECT attname FROM pg_attribute WHERE attrelid=CAST(? AS regclass) AND attnum>0 AND NOT attisdropped
+					""", String.class, relation)).doesNotContain("tenant_id", "workspace_id");
+		}
+		assertSqlState("23503", () -> admin.update("""
+				UPDATE warehouse.inventory_backing_line_record SET sku_id=? WHERE id=?
+				""", other.get("sku"), ids.get("backingLine")));
+		assertSqlState("23503", () -> admin.update("""
+				UPDATE warehouse.inventory_backing_position_record SET warehouse_id=? WHERE id=?
+				""", other.get("warehouse"), ids.get("backingPosition")));
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM warehouse.inventory_backing_line", UUID.class)).isEmpty();
+			assertThat(scoped.queryForList("SELECT id FROM warehouse.inventory_backing_position", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM warehouse.inventory_backing_line", UUID.class))
+					.containsExactly(ids.get("backingLine"));
+			assertThat(scoped.queryForList("SELECT id FROM warehouse.inventory_backing_position", UUID.class))
+					.containsExactly(ids.get("backingPosition"));
+			assertThat(scoped.queryForObject("SELECT backed_quantity FROM warehouse.inventory_backing_line", BigDecimal.class))
+					.isEqualByComparingTo("5");
+			assertThat(scoped.queryForObject("SELECT quantity FROM warehouse.inventory_backing_position", BigDecimal.class))
+					.isEqualByComparingTo("5");
+			assertThat(scoped.update("UPDATE warehouse.inventory_backing_line SET backed_quantity=0 WHERE id=?", other.get("backingLine")))
+					.isZero();
+			assertSqlState("23503", () -> scoped.update("""
+					INSERT INTO warehouse.inventory_backing_position (id,tenant_id,workspace_id,backing_line_id,warehouse_id,quantity,created_at)
+					VALUES (?,?,?,?,?,1,now())
+					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("backingLine"), other.get("warehouse")));
+		}
+	}
+
 	private static void seedCatalogAndDocuments(JdbcTemplate admin, Map<String, UUID> ids, UUID account,
 			UUID membership, String price) {
-		for (String key : Set.of("priceList", "priceItem", "promotion", "document", "replacement", "request", "subject")) {
+		for (String key : Set.of("priceList", "priceItem", "promotion", "document", "replacement", "request", "subject", "variant", "basePrice", "cancelledPrice", "product", "promotionRule")) {
 			ids.put(key, UUID.randomUUID());
 		}
 		Map<String, Object> args = new HashMap<>(ids);
@@ -225,6 +315,20 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		args.put("code", "V56-" + ids.get("workspace"));
 		args.put("objectKey", "fixture/documents/" + ids.get("document") + ".pdf");
 		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
+		sql.update("""
+				INSERT INTO catalog_management.product_variant
+				    (id,tenant_id,workspace_id,family_id,variant_code,name,description,status,version,created_at,updated_at)
+				VALUES (:variant,:tenant,:workspace,:family,'V58-STYLE','Historical variant','Fixture', 'ACTIVE',3,now(),now())
+				""", args);
+		sql.update("""
+				UPDATE catalog_management.sellable_sku SET variant_id=:variant WHERE id=:sku
+				""", args);
+		sql.update("""
+				INSERT INTO catalog_management.sku_price
+				    (id,tenant_id,workspace_id,sku_id,amount,currency,valid_from,valid_until,source_code,source_description,version,created_at,cancelled_at)
+				VALUES (:basePrice,:tenant,:workspace,:sku,:price,'PEN',now()-interval '1 day',now()+interval '1 year','V60','Historical base price',5,now(),null),
+				       (:cancelledPrice,:tenant,:workspace,:sku,1.25,'PEN',now()-interval '2 days',now()+interval '1 day','V60','Cancelled base price',3,now()-interval '1 day',now())
+				""", args);
 		sql.update("""
 				INSERT INTO catalog_management.price_list (price_list_id,tenant_id,workspace_id,code,name,currency,status,created_at,updated_at)
 				VALUES (:priceList,:tenant,:workspace,:code,'Historical price','PEN','ACTIVE',now(),now())
@@ -240,6 +344,27 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		sql.update("""
 				INSERT INTO catalog_management.promotion_sku (promotion_id,tenant_id,workspace_id,sku_id)
 				VALUES (:promotion,:tenant,:workspace,:sku)
+				""", args);
+		sql.update("""
+				INSERT INTO catalog_management.product
+				    (id,tenant_id,workspace_id,catalog_item_id,product_code,slug,name,description,category_id,brand_id,storage_temperature,status,created_at,updated_at)
+				VALUES (:product,:tenant,:workspace,:code,:code,'v61-product','Historical promotion product','Fixture',:category,:brand,'AMBIENT','ACTIVE',now(),now())
+				""", args);
+		sql.update("""
+				INSERT INTO catalog_management.promotion_category (promotion_id,tenant_id,workspace_id,category_id)
+				VALUES (:promotion,:tenant,:workspace,:category)
+				""", args);
+		sql.update("""
+				INSERT INTO catalog_management.promotion_product (promotion_id,tenant_id,workspace_id,product_id)
+				VALUES (:promotion,:tenant,:workspace,:product)
+				""", args);
+		sql.update("""
+				INSERT INTO catalog_management.promotion_client_account (promotion_id,tenant_id,workspace_id,client_account_id)
+				VALUES (:promotion,:tenant,:workspace,:account)
+				""", args);
+		sql.update("""
+				INSERT INTO catalog_management.promotion_rule (id,promotion_id,tenant_id,workspace_id,rule_type,rule_value)
+				VALUES (:promotionRule,:promotion,:tenant,:workspace,'MIN_ORDER_AMOUNT','25.50')
 				""", args);
 		sql.update("""
 				INSERT INTO business_documents.object_storage_object
@@ -268,7 +393,10 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 	}
 
 	private static Map<String, java.util.List<Map<String, Object>>> catalogAndDocuments(JdbcTemplate jdbc) {
-		return Map.of("prices", jdbc.queryForList("SELECT * FROM catalog_management.price_list_item ORDER BY item_id"),
+		return Map.of("variants", jdbc.queryForList("SELECT * FROM catalog_management.product_variant ORDER BY id"),
+				"skus", jdbc.queryForList("SELECT * FROM catalog_management.sellable_sku ORDER BY id"),
+				"basePrices", jdbc.queryForList("SELECT * FROM catalog_management.sku_price ORDER BY id"),
+				"prices", jdbc.queryForList("SELECT * FROM catalog_management.price_list_item ORDER BY item_id"),
 				"promotions", jdbc.queryForList("SELECT * FROM catalog_management.promotion_sku ORDER BY promotion_id,sku_id"),
 				"documents", jdbc.queryForList("SELECT * FROM business_documents.business_document ORDER BY id"),
 				"objects", jdbc.queryForList("SELECT * FROM business_documents.object_storage_object ORDER BY object_key"),
@@ -278,11 +406,21 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 	private static void assertCatalogAndDocumentScope(String jdbcUrl, JdbcTemplate admin, Map<String, UUID> ids,
 			Map<String, UUID> other) throws Exception {
 		for (String relation : Set.of("catalog_management.price_list_item_record", "catalog_management.promotion_sku_record",
-				"business_documents.business_document_record")) {
+				"catalog_management.sku_price_record", "business_documents.business_document_record")) {
 			assertThat(admin.queryForList("""
 					SELECT attname FROM pg_attribute WHERE attrelid=CAST(? AS regclass) AND attnum>0 AND NOT attisdropped
 					""", String.class, relation)).doesNotContain("tenant_id");
 		}
+		assertThat(admin.queryForList("""
+				SELECT attname FROM pg_attribute WHERE attrelid='catalog_management.product_variant_record'::regclass
+				  AND attnum>0 AND NOT attisdropped
+				""", String.class)).doesNotContain("tenant_id", "workspace_id", "variant_code");
+		assertSqlState("23503", () -> admin.update("""
+				UPDATE catalog_management.sellable_sku SET variant_id=? WHERE id=?
+				""", other.get("variant"), ids.get("sku")));
+		assertSqlState("23503", () -> admin.update("""
+				UPDATE catalog_management.product_variant_code_key SET workspace_id=? WHERE variant_id=?
+				""", other.get("workspace"), ids.get("variant")));
 		assertSqlState("23503", () -> admin.update("""
 				UPDATE catalog_management.price_list_item_record SET sku_id=? WHERE item_id=?
 				""", other.get("sku"), ids.get("priceItem")));
@@ -302,6 +440,7 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
 			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
 			assertThat(scoped.queryForList("SELECT item_id FROM catalog_management.price_list_item", UUID.class)).isEmpty();
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.sku_price", UUID.class)).isEmpty();
 			assertThat(scoped.queryForList("SELECT id FROM business_documents.business_document", UUID.class)).isEmpty();
 			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
 					ids.get("tenant").toString(), ids.get("workspace").toString());
@@ -309,6 +448,32 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 					.containsExactly(ids.get("priceItem"));
 			assertThat(scoped.queryForObject("SELECT unit_price FROM catalog_management.price_list_item", BigDecimal.class))
 					.isEqualByComparingTo("12.3456");
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.sku_price", UUID.class))
+					.containsExactlyInAnyOrder(ids.get("basePrice"), ids.get("cancelledPrice"));
+			assertThat(scoped.queryForObject("SELECT amount FROM catalog_management.sku_price WHERE cancelled_at IS NULL", BigDecimal.class))
+					.isEqualByComparingTo("12.3456");
+			String insertPrice = """
+					INSERT INTO catalog_management.sku_price (id,tenant_id,workspace_id,sku_id,amount,currency,valid_from,valid_until,created_at)
+					VALUES (?,?,?,?,10,'PEN',now(),now()+interval '10 days',now())
+					""";
+			assertSqlState("23P01", () -> scoped.update(insertPrice, UUID.randomUUID(), ids.get("tenant"),
+					ids.get("workspace"), ids.get("sku")));
+			assertSqlState("23503", () -> scoped.update(insertPrice, UUID.randomUUID(), ids.get("tenant"),
+					ids.get("workspace"), other.get("sku")));
+			assertThat(scoped.update("UPDATE catalog_management.sku_price SET cancelled_at=now() WHERE id=?", other.get("basePrice")))
+					.isZero();
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.product_variant", UUID.class))
+					.containsExactly(ids.get("variant"));
+			assertThat(scoped.queryForObject("SELECT variant_code FROM catalog_management.product_variant", String.class))
+					.isEqualTo("V58-STYLE");
+			assertSqlState("23505", () -> scoped.update("""
+					INSERT INTO catalog_management.product_variant (id,tenant_id,workspace_id,family_id,variant_code,name,created_at,updated_at)
+					VALUES (?,?,?,?, 'V58-STYLE','Duplicate variant code',now(),now())
+					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("family")));
+			assertSqlState("23503", () -> scoped.update("""
+					INSERT INTO catalog_management.product_variant (id,tenant_id,workspace_id,family_id,variant_code,name,created_at,updated_at)
+					VALUES (?,?,?,?, 'V58-FOREIGN','Foreign variant',now(),now())
+					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("family")));
 			assertThat(scoped.queryForList("SELECT promotion_id FROM catalog_management.promotion_sku", UUID.class))
 					.containsExactly(ids.get("promotion"));
 			assertThat(scoped.queryForList("SELECT id FROM business_documents.business_document", UUID.class))
@@ -515,7 +680,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 	private static Map<String, UUID> seedLegacyDeliveryReturns(JdbcTemplate admin, UUID tenant, UUID workspace) {
 		Map<String, UUID> ids = new HashMap<>(Map.of("tenant", tenant, "workspace", workspace));
 		for (String key : Set.of("backing", "commitment", "allocation", "actor", "attempt", "sku", "otherSku",
-				"category", "brand", "family", "image", "removedImage", "warehouse", "zone", "lot", "line", "receipt")) {
+				"category", "brand", "family", "image", "removedImage", "warehouse", "zone", "lot", "line", "receipt",
+				"backingLine", "backingPosition")) {
 			ids.put(key, UUID.randomUUID());
 		}
 		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
@@ -566,6 +732,16 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				INSERT INTO warehouse.inventory_backing
 				    (id,tenant_id,workspace_id,commercial_commitment_id,status,requested_at,completed_at,updated_at)
 				VALUES (:backing,:tenant,:workspace,:commitment,'CONSUMED',now(),now(),now())
+				""", ids);
+		sql.update("""
+				INSERT INTO warehouse.inventory_backing_line
+				    (id,tenant_id,workspace_id,backing_id,sku_id,catalog_item_id,requested_quantity,backed_quantity,unit,created_at)
+				VALUES (:backingLine,:tenant,:workspace,:backing,:sku,'V52-1',5,5,'UNIT',now())
+				""", ids);
+		sql.update("""
+				INSERT INTO warehouse.inventory_backing_position
+				    (id,tenant_id,workspace_id,backing_line_id,warehouse_id,quantity,created_at)
+				VALUES (:backingPosition,:tenant,:workspace,:backingLine,:warehouse,5,now())
 				""", ids);
 		sql.update("""
 				INSERT INTO warehouse.physical_allocation

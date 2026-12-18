@@ -92,5 +92,12 @@ SKU. V57 forces Workspace- and anchor-derived scope on the stored business
 documents. Replacement, generation request, client and storage references
 require the same Workspace. Restricted workers use their existing grants
 on the stored row and retain explicit Tenant/Workspace predicates.
+V58 forces family-derived variant scope and a separate scoped code key.
+V59 forces backing-derived line and position scope and checks the SKU and
+warehouse references against the owning backing. V60 forces SKU-derived
+base-price scope and preserves the temporal exclusion constraint.
+V61 forces Promotion-derived scope for targets and rules and validates
+the referenced target within the same Workspace. Compatibility views use
+invoker security and preserve the scoped application interface.
 
 `RlsRuntimeDatabaseIsolationIT` verifies missing scope, wrong tenant, wrong workspace, guessed foreign UUID, pooled-connection cleanup, stale claim fencing, and non-owner/non-BYPASSRLS runtime identity when PostgreSQL is available. `ModernPostgresMigrationTests` verifies the v0.16 forced-policy inventory, `USING`, `WITH CHECK`, lease columns, financial snapshots, and fresh PostgreSQL 18 construction. V91 temporarily removes `FORCE` only for its owner-controlled transactional compatibility backfill, then restores it before commit; this requires real PostgreSQL execution for certification.

@@ -97,7 +97,7 @@ class MobileV1CoreContractsIT extends NexaWorkflowIntegrationSupport {
         // FEFO can select a transferred lot whose batch also exists in another
         // warehouse. Use a unique fixture batch for resolution, and explicitly
         // verify that duplicate batches remain ambiguous rather than guessed.
-        assertThat(tenantJdbc().update("update warehouse.inventory_lot set batch_number=? where tenant_id=? and workspace_id=? and id=?",
+        assertThat(tenantJdbc().update("update warehouse.inventory_lot_batch_key set batch_number=? where lot_id in (select id from warehouse.inventory_lot where tenant_id=? and workspace_id=? and id=?)",
                 batchNumber, UUID.fromString(tenantId()), UUID.fromString(workspaceId()), flow.lotId())).isEqualTo(1);
         try {
             mockMvc.perform(get("/api/v1/inventory/lots/resolve").param("batchNumber", batchNumber)
@@ -119,7 +119,7 @@ class MobileV1CoreContractsIT extends NexaWorkflowIntegrationSupport {
                         UUID.fromString(tenantId()), UUID.fromString(workspaceId()), duplicateLot)).isEqualTo(1);
             }
         } finally {
-            assertThat(tenantJdbc().update("update warehouse.inventory_lot set batch_number=? where tenant_id=? and workspace_id=? and id=?",
+            assertThat(tenantJdbc().update("update warehouse.inventory_lot_batch_key set batch_number=? where lot_id in (select id from warehouse.inventory_lot where tenant_id=? and workspace_id=? and id=?)",
                     originalBatchNumber, UUID.fromString(tenantId()), UUID.fromString(workspaceId()), flow.lotId())).isEqualTo(1);
         }
         assertThat(stock(flow.lotId())).isEqualTo(beforeResolution);

@@ -21,17 +21,24 @@ catalog_management.product_family	BC03	V40__introduce_product_families_and_sella
 catalog_management.product_presentation	BC03	V30__create_catalog_management.sql:82 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_price	BC03	V30__create_catalog_management.sql:132 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_variant	BC03	V65__introduce_canonical_product_variants.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.product_variant_record	BC03	db/tenant-migration/V58__normalize_catalog_variant_scope.sql:7 RENAME TO; family-owned variant metadata.
+catalog_management.product_variant_code_key	BC03	db/tenant-migration/V58__normalize_catalog_variant_scope.sql:12 CREATE TABLE; unique variant code per Workspace.
 catalog_management.product_visibility	BC03	V30__create_catalog_management.sql:117 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.promotion	BC03	V30__create_catalog_management.sql:165 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.promotion_category	BC03	V30__create_catalog_management.sql:215 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.promotion_category_record	BC03	db/tenant-migration/V61__normalize_promotion_target_scope.sql:12 RENAME TO; parent-scoped promotion facts.
 catalog_management.promotion_client_account	BC03	V30__create_catalog_management.sql:229 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.promotion_client_account_record	BC03	db/tenant-migration/V61__normalize_promotion_target_scope.sql:112 RENAME TO; parent-scoped promotion facts.
 catalog_management.promotion_product	BC03	V30__create_catalog_management.sql:201 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.promotion_product_record	BC03	db/tenant-migration/V61__normalize_promotion_target_scope.sql:62 RENAME TO; parent-scoped promotion facts.
 catalog_management.promotion_rule	BC03	V30__create_catalog_management.sql:243 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.promotion_rule_record	BC03	db/tenant-migration/V61__normalize_promotion_target_scope.sql:162 RENAME TO; parent-scoped promotion facts.
 catalog_management.promotion_sku	BC03	V40__introduce_product_families_and_sellable_skus.sql:114 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.promotion_sku_record	BC03	db/tenant-migration/V56__normalize_catalog_price_and_promotion_scope.sql:10 RENAME TO; parent-scoped catalog association.
 catalog_management.seed_import_history	BC03	V34__create_catalog_seed_import_history.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.sellable_sku	BC03	V40__introduce_product_families_and_sellable_skus.sql:32 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.sku_price	BC03	V40__introduce_product_families_and_sellable_skus.sql:83 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.sku_price_record	BC03	db/tenant-migration/V60__normalize_sku_price_scope.sql:6 RENAME TO; SKU-owned temporal price.
 iam.access_context_selection_ticket	BC01	V101__create_access_context_selection_ticket.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 iam.authentication_failure	BC01	V7__create_authentication_throttle.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 iam.password_credential	BC01	V3__create_iam_identity_tables.sql:15 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
@@ -180,7 +187,9 @@ tenant_management.workspace_sales_supervision	BC01	V196__manage_workspace_sales_
 warehouse.command_idempotency	SHARED_TECHNICAL	V16__create_inventory_reservations.sql:31 CREATE TABLE; explicit shared technical idempotency table.
 warehouse.inventory_backing	BC05	V89__commercial_inventory_core.sql:158 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_backing_line	BC05	V89__commercial_inventory_core.sql:182 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+warehouse.inventory_backing_line_record	BC05	db/tenant-migration/V59__normalize_inventory_backing_scope.sql:9 RENAME TO; parent-scoped inventory backing.
 warehouse.inventory_backing_position	BC05	V89__commercial_inventory_core.sql:206 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+warehouse.inventory_backing_position_record	BC05	db/tenant-migration/V59__normalize_inventory_backing_scope.sql:10 RENAME TO; parent-scoped inventory backing.
 warehouse.inventory_event	BC05	V15__create_warehouse_inventory.sql:46 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_lot	BC05	V15__create_warehouse_inventory.sql:25 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 warehouse.inventory_lot_record	BC05	db/tenant-migration/V54__normalize_inventory_lot_scope.sql:4 RENAME TO; zone-owned lot state and quantities.

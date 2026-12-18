@@ -193,10 +193,36 @@ these versions and capabilities:
   reference. The Workspace anchor supplies Tenant scope. Native foreign keys
   reject cross-Workspace document, client and object references.
 
-Drain the old API before applying the candidate migrations through V57.
+- V58 is required by `tenant-catalog-sku-variant-family`. Variants inherit
+  scope from their ProductFamily. A separate key preserves the workspace-wide
+  variant code and the SKU's native family/variant relationship.
+- V59 normalizes backing lines and their warehouse positions, retaining the
+  requested/backed quantities and each placement. Scope is inherited from
+  the backing; SKU and warehouse relationships must agree with it.
+- V60 normalizes the SKU base-price history. The original temporal overlap
+  constraint, currency, cancellation, source metadata and API conflict code
+  are retained.
+- V61 normalizes Promotion categories, products, Client Accounts and rules.
+  Target links retain native existence keys and require the Promotion scope.
+
+Drain the old API before applying the candidate migrations through V61.
 Validate the new binding before starting the candidate. V54 locks the lot and
 referencing tables while it builds and validates the replacement keys. V55
 locks the evidence tables and their parents while it validates their links.
+
+The owner authorized a correction to the unreleased RC V54 after CI exposed
+an empty scope setting during initial FK validation. The migration owner
+temporarily removes FORCE RLS only on each affected child under the DDL
+transaction and restores the original state before commit. Earlier V54 RC
+checksums were used in disposable tests; any independent developer database
+with that earlier checksum must be reconciled before migration. Preserve
+historical deployed and restored databases. Use fresh disposable fixtures
+for candidate verification.
+
+The read-only `ops/database/audit-normalization.sql` queries catalog constraints
+to detect non-superkey functional dependencies implied by validated,
+non-null foreign keys. Verify the result on disposable schemas. The method
+does not certify all domain dependencies or strict 4NF.
 
 V6 is intentionally absent. V32 is not required by any capability in the
 current manifest. The manifest records the exact SQL asset for every required

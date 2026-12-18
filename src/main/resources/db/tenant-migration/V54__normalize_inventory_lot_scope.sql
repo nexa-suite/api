@@ -58,6 +58,7 @@ BEGIN
     FOR fk IN
         SELECT c.conname, c.conrelid::regclass AS child, c.convalidated, c.condeferrable,
                c.confupdtype, c.confdeltype, c.confmatchtype,
+               (SELECT relforcerowsecurity FROM pg_class WHERE oid = c.conrelid) AS child_forced_rls,
                array_agg(child_column.attname::text ORDER BY k.pos) AS child_columns,
                array_agg(parent_column.attname::text ORDER BY k.pos) AS parent_columns,
                string_agg(format('%I', child_column.attname), ', ' ORDER BY k.pos) AS watched_columns
@@ -81,11 +82,20 @@ BEGIN
             RAISE EXCEPTION 'V54 found an unsupported inventory lot foreign key: %', fk.conname;
         END IF;
 
+        -- PostgreSQL's initial FK validation queries both tables as the
+        -- migration owner. Let it inspect every child row during that
+        -- transactional DDL, including rows hidden by forced scope policies.
+        IF fk.child_forced_rls THEN
+            EXECUTE format('ALTER TABLE %s NO FORCE ROW LEVEL SECURITY', fk.child);
+        END IF;
         EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I, ADD CONSTRAINT %I FOREIGN KEY (%I) REFERENCES warehouse.inventory_lot_record (id)',
                        fk.child, fk.conname, fk.conname, fk.child_columns[cardinality(fk.child_columns)]);
         EXECUTE format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OF %s ON %s FOR EACH ROW EXECUTE FUNCTION warehouse.require_inventory_lot_reference_scope(%L, %L, %L)',
                        'scope_' || fk.conname, fk.watched_columns, fk.child,
                        fk.child_columns[cardinality(fk.child_columns)], fk.conname, cardinality(fk.child_columns) = 5);
+        IF fk.child_forced_rls THEN
+            EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', fk.child);
+        END IF;
         converted := converted + 1;
     END LOOP;
     IF converted <> 11 THEN

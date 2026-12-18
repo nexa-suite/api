@@ -572,10 +572,10 @@ class TenantBoundCatalogDetailReaderIT {
 		Map<String, String> result = new LinkedHashMap<>();
 		try (Connection connection = adminConnection(database)) {
 			for (String table : tables) {
-				List<String> keys = primaryKeyColumns(connection, table);
-				String order = keys.stream().map(TenantBoundCatalogDetailReaderIT::quote).collect(Collectors.joining(","));
+				// Compatibility views reconstruct the original rows without owning a physical primary key.
+				// Ordering their canonical representation compares the same multiset on both sides.
 				String sql = "SELECT to_jsonb(row_data)::text FROM " + quoteQualified(table)
-						+ " row_data WHERE tenant_id=? AND workspace_id=? ORDER BY " + order;
+						+ " row_data WHERE tenant_id=? AND workspace_id=? ORDER BY to_jsonb(row_data)::text COLLATE \"C\"";
 				StringBuilder canonical = new StringBuilder();
 				try (PreparedStatement query = connection.prepareStatement(sql)) {
 					query.setObject(1, tenant.tenantId().value());
