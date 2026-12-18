@@ -147,8 +147,8 @@ tenant_management.membership_admin_event	BC01	V9__create_membership_administrati
 tenant_management.membership_authorization_state	BC01	V36__create_business_commerce_foundations.sql:152 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.membership_role_assignment	BC01	V23__create_internal_membership_roles.sql:7 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.membership_role_definition	BC01	V36__create_business_commerce_foundations.sql:135 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
-tenant_management.membership_role	BC01	ops/database/prepare-v204-membership-role-normalization.sql:56 RENAME TO; normalized membership and role assignment.
-tenant_management.membership_company_owner	BC01	ops/database/prepare-v204-membership-role-normalization.sql:42 CREATE TABLE; authoritative Company Owner uniqueness guard.
+tenant_management.membership_role	BC01	V204__normalize_membership_roles.sql:16 invokes ops/database/prepare-v204-membership-role-normalization.sql:56 RENAME TO; normalized membership and role assignment.
+tenant_management.membership_company_owner	BC01	V204__normalize_membership_roles.sql:16 invokes ops/database/prepare-v204-membership-role-normalization.sql:42 CREATE TABLE; authoritative Company Owner uniqueness guard.
 tenant_management.notification_preference	BC10	V29__create_tenant_administration_configuration.sql:109 CREATE TABLE; explicit Notifications ownership exception.
 tenant_management.operational_settings	BC01	V29__create_tenant_administration_configuration.sql:78 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 tenant_management.organization_invitation	BC01	V29__create_tenant_administration_configuration.sql:183 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
