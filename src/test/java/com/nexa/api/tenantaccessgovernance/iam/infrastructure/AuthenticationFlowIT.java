@@ -200,6 +200,72 @@ class AuthenticationFlowIT extends PostgresIntegrationSupport {
                 .andExpect(status().isNoContent());
     }
 
+    @Test void browserIdentitySignInProtectsCookieAndSingleTenantScope() throws Exception {
+        IsolatedIdentity identity = createIsolatedSalesIdentity();
+        try {
+            String payload = "{\"identifier\":\"" + identity.email() + "\",\"password\":\"" + TEST_PASSWORD
+                    + "\",\"surface\":\"PLATFORM\"}";
+            String path = "/api/v1/authentication/browser-identity-sign-in";
+            mockMvc.perform(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isForbidden());
+            var login = mockMvc.perform(withBrowserCsrf(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON).content(payload))).andExpect(status().isOk()).andReturn();
+            var body = tools.jackson.databind.json.JsonMapper.shared().readTree(login.getResponse().getContentAsString());
+            assertThat(body.get("outcome").asText()).isEqualTo("SESSION_ESTABLISHED");
+            assertThat(body.get("accessContexts").isEmpty()).isTrue();
+            assertThat(login.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                    .anySatisfy(cookie -> assertThat(cookie).contains("NEXA_PLATFORM_REFRESH=", "HttpOnly", "SameSite=Strict"));
+            assertThat(login.getResponse().getHeader("X-Nexa-Refresh-Token")).isNull();
+            mockMvc.perform(get("/api/v1/session").header(HttpHeaders.AUTHORIZATION,
+                    "Bearer " + body.at("/session/accessToken").asText())).andExpect(status().isOk());
+            jdbc.update("update tenant_management.workspace_membership set status='DISABLED',version=version+1 where user_id=?", identity.userId());
+            var noContext = mockMvc.perform(withBrowserCsrf(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON).content(payload))).andExpect(status().isOk()).andReturn();
+            assertThat(tools.jackson.databind.json.JsonMapper.shared().readTree(noContext.getResponse().getContentAsString())
+                    .get("outcome").asText()).isEqualTo("NO_WORK_CONTEXT");
+        } finally {
+            deleteIsolatedIdentity(identity);
+        }
+    }
+
+    @Test void browserIdentitySelectionIsScopedRequiresCsrfAndConsumesCookie() throws Exception {
+        CreatedContext secondContext = createSecondWorkspaceMembership(SALES_EMAIL);
+        try {
+            String payload = "{\"identifier\":\"" + SALES_EMAIL + "\",\"password\":\"" + TEST_PASSWORD
+                    + "\",\"surface\":\"PLATFORM\"}";
+            var login = mockMvc.perform(withBrowserCsrf(post("/api/v1/authentication/browser-identity-sign-in")
+                    .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).contentType(MediaType.APPLICATION_JSON).content(payload)))
+                    .andExpect(status().isOk()).andReturn();
+            var body = tools.jackson.databind.json.JsonMapper.shared().readTree(login.getResponse().getContentAsString());
+            assertThat(body.get("outcome").asText()).isEqualTo("CONTEXT_SELECTION_REQUIRED");
+            assertThat(body.get("session").isNull()).isTrue();
+            assertThat(body.get("accessContexts").size()).isEqualTo(2);
+            String setCookie = login.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
+                    .filter(cookie -> cookie.startsWith("NEXA_PLATFORM_CONTEXT=")).findFirst().orElseThrow();
+            assertThat(setCookie).contains("HttpOnly", "SameSite=Strict", "Path=/api/v1/authentication/browser-access-context-selections");
+            String ticket = setCookie.substring(setCookie.indexOf('=') + 1, setCookie.indexOf(';'));
+            assertThat(body.toString()).doesNotContain(ticket);
+            assertThat(login.getResponse().getHeader("X-Nexa-Context-Ticket")).isNull();
+            Cookie cookie = new Cookie("NEXA_PLATFORM_CONTEXT", ticket);
+            String path = "/api/v1/authentication/browser-access-context-selections";
+            String selection = "{\"membershipId\":\"" + secondContext.membershipId() + "\"}";
+            mockMvc.perform(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).header("X-Nexa-Surface", "PLATFORM")
+                    .cookie(cookie).contentType(MediaType.APPLICATION_JSON).content(selection)).andExpect(status().isForbidden());
+            mockMvc.perform(withBrowserCsrf(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).header("X-Nexa-Surface", "PORTAL")
+                    .cookie(cookie).contentType(MediaType.APPLICATION_JSON).content(selection))).andExpect(status().isUnauthorized());
+            var selected = mockMvc.perform(withBrowserCsrf(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).header("X-Nexa-Surface", "PLATFORM")
+                    .cookie(cookie).contentType(MediaType.APPLICATION_JSON).content(selection))).andExpect(status().isOk()).andReturn();
+            assertThat(tools.jackson.databind.json.JsonMapper.shared().readTree(selected.getResponse().getContentAsString())
+                    .at("/session/membershipId").asText()).isEqualTo(secondContext.membershipId());
+            assertThat(selected.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                    .anySatisfy(value -> assertThat(value).contains("NEXA_PLATFORM_CONTEXT=", "Max-Age=0"));
+            mockMvc.perform(withBrowserCsrf(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).header("X-Nexa-Surface", "PLATFORM")
+                    .cookie(cookie).contentType(MediaType.APPLICATION_JSON).content(selection))).andExpect(status().isUnauthorized());
+        } finally {
+            deleteSecondWorkspace(secondContext);
+        }
+    }
+
     @Test void nativeIdentitySignInAutomaticallyEstablishesTheOnlyCurrentContextAndProjectsNames() throws Exception {
         IsolatedIdentity identity = createIsolatedSalesIdentity();
         try {

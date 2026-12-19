@@ -156,6 +156,49 @@ public class AuthenticationController {
 		return IdentitySignInResponse.from(result);
 	}
 
+	@PostMapping("/authentication/browser-identity-sign-in")
+	@Operation(summary = "Authenticate a browser and resolve its eligible access contexts",
+			description = "One context establishes a scoped browser session. Multiple contexts return eligible options and an HttpOnly, surface-specific selection cookie. Zero contexts creates no session.")
+	public BrowserIdentitySignInResponse browserIdentitySignIn(@Valid @RequestBody IdentitySignInRequest request,
+			HttpServletRequest httpRequest, HttpServletResponse response) {
+		IdentitySignInResult result = identitySignIn.identitySignIn(new IdentitySignInCommand(
+				new LoginIdentifier(request.identifier()), request.password(), request.surface(), clientFingerprint(httpRequest)));
+		List<AccessContextResponse> options = List.of();
+		if (result.authentication() != null) {
+			clearBrowserContextTicket(response, request.surface());
+			writeRefreshTransport(response, result.authentication(), false);
+		} else {
+			clearRefreshCookie(response, request.surface());
+			if (result.outcome() == IdentitySignInResult.Outcome.CONTEXT_SELECTION_REQUIRED) {
+				options = listAccessContexts.listAccessContexts(new AccessContextTicketQuery(
+						result.accessContextTicket(), request.surface())).stream().map(AccessContextResponse::from).toList();
+				writeBrowserContextTicket(response, request.surface(), result.accessContextTicket(),
+						Duration.between(clock.instant(), result.ticketExpiresAt()));
+			} else {
+				clearBrowserContextTicket(response, request.surface());
+			}
+		}
+		return new BrowserIdentitySignInResponse(result.outcome().name(),
+				result.authentication() == null ? null : AuthenticationResponse.from(result.authentication()), options);
+	}
+
+	@PostMapping("/authentication/browser-access-context-selections")
+	@Operation(summary = "Establish one browser access context using the pre-context HttpOnly cookie")
+	public AuthenticationResponse browserSelectAccessContext(@Valid @RequestBody SelectAccessContextRequest request,
+			@RequestHeader("X-Nexa-Surface") String surface,
+			@CookieValue(name = "NEXA_PLATFORM_CONTEXT", required = false) String platformTicket,
+			@CookieValue(name = "NEXA_PORTAL_CONTEXT", required = false) String portalTicket,
+			HttpServletResponse response) {
+		ClientSurface requestedSurface = parseSurface(surface);
+		String ticket = requestedSurface == ClientSurface.PLATFORM ? platformTicket : portalTicket;
+		if (ticket == null || ticket.isBlank()) throw new MissingAccessContextAuthorityException();
+		AuthenticationResult result = selectAccessContext.selectAccessContext(new SelectAccessContextCommand(
+				ticket, null, requestedSurface, request.membershipId()));
+		clearBrowserContextTicket(response, requestedSurface);
+		writeRefreshTransport(response, result, false);
+		return AuthenticationResponse.from(result);
+	}
+
 	@GetMapping("/me/access-contexts")
 	@Operation(summary = "List current eligible access contexts",
 			description = "Provide exactly one authority: an opaque pre-context ticket in X-Nexa-Context-Ticket or a Bearer access session. Ticket authority requires X-Nexa-Client: NATIVE. Listing does not establish a scoped session.")
@@ -287,6 +330,16 @@ public class AuthenticationController {
 				.sameSite("Strict").path("/api/v1/authentication").maxAge(Duration.ZERO).build().toString());
 	}
 
+	private void writeBrowserContextTicket(HttpServletResponse response, ClientSurface surface, String value, Duration lifetime) {
+		String name = surface == ClientSurface.PLATFORM ? "NEXA_PLATFORM_CONTEXT" : "NEXA_PORTAL_CONTEXT";
+		response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(name, value).httpOnly(true).secure(secureCookie)
+				.sameSite("Strict").path("/api/v1/authentication/browser-access-context-selections").maxAge(lifetime).build().toString());
+	}
+
+	private void clearBrowserContextTicket(HttpServletResponse response, ClientSurface surface) {
+		writeBrowserContextTicket(response, surface, "", Duration.ZERO);
+	}
+
 	private static String cookieName(ClientSurface surface) {
 		return surface == ClientSurface.PLATFORM ? PLATFORM_COOKIE : PORTAL_COOKIE;
 	}
@@ -345,6 +398,7 @@ public class AuthenticationController {
 					result.ticketExpiresAt());
 		}
 	}
+	public record BrowserIdentitySignInResponse(String outcome, AuthenticationResponse session, List<AccessContextResponse> accessContexts) {}
 	public record AccessContextsResponse(List<AccessContextResponse> accessContexts) {}
 	public record AccessContextResponse(String membershipId, String tenantId, String tenantName, String tenantSlug,
 			String workspaceId, String workspaceName, String workspaceSlug) {

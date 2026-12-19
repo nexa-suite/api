@@ -36,6 +36,8 @@ import java.util.Set;
 public class ApiSecurityConfiguration {
 	private static final Set<String> BROWSER_SESSION_POSTS = Set.of(
 			"/api/v1/authentication/sign-in",
+			"/api/v1/authentication/browser-identity-sign-in",
+			"/api/v1/authentication/browser-access-context-selections",
 			"/api/v1/authentication/refresh",
 			"/api/v1/authentication/sign-out");
 
@@ -126,7 +128,8 @@ public class ApiSecurityConfiguration {
 				}
 				if (localProfile) authorize.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
 				authorize.requestMatchers("/api/v1/authentication/csrf", "/api/v1/authentication/sign-in",
-						"/api/v1/authentication/identity-sign-in", "/api/v1/authentication/refresh",
+						"/api/v1/authentication/identity-sign-in", "/api/v1/authentication/browser-identity-sign-in",
+						"/api/v1/authentication/browser-access-context-selections", "/api/v1/authentication/refresh",
 						"/api/v1/me/access-contexts", "/api/v1/me/access-context-selections",
 						"/api/v1/authentication/sign-out", "/api/v1/auth/workspace-previews",
 						"/api/v1/integrations/stripe/webhooks", "/api/v1/auth/password-reset-requests",
