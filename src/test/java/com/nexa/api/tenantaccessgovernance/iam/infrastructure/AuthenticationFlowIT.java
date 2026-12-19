@@ -229,9 +229,11 @@ class AuthenticationFlowIT extends PostgresIntegrationSupport {
     }
 
     @Test void browserIdentitySelectionIsScopedRequiresCsrfAndConsumesCookie() throws Exception {
-        CreatedContext secondContext = createSecondWorkspaceMembership(SALES_EMAIL);
+        IsolatedIdentity identity = createIsolatedSalesIdentity();
+        CreatedContext secondContext = null;
         try {
-            String payload = "{\"identifier\":\"" + SALES_EMAIL + "\",\"password\":\"" + TEST_PASSWORD
+            secondContext = createSecondWorkspaceMembership(identity.email());
+            String payload = "{\"identifier\":\"" + identity.email() + "\",\"password\":\"" + TEST_PASSWORD
                     + "\",\"surface\":\"PLATFORM\"}";
             var login = mockMvc.perform(withBrowserCsrf(post("/api/v1/authentication/browser-identity-sign-in")
                     .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).contentType(MediaType.APPLICATION_JSON).content(payload)))
@@ -239,7 +241,11 @@ class AuthenticationFlowIT extends PostgresIntegrationSupport {
             var body = tools.jackson.databind.json.JsonMapper.shared().readTree(login.getResponse().getContentAsString());
             assertThat(body.get("outcome").asText()).isEqualTo("CONTEXT_SELECTION_REQUIRED");
             assertThat(body.get("session").isNull()).isTrue();
-            assertThat(body.get("accessContexts").size()).isEqualTo(2);
+            var membershipIds = new java.util.ArrayList<String>();
+            for (var context : body.get("accessContexts")) {
+                membershipIds.add(context.get("membershipId").asText());
+            }
+            assertThat(membershipIds).containsExactlyInAnyOrder(identity.membershipId().toString(), secondContext.membershipId());
             String setCookie = login.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
                     .filter(cookie -> cookie.startsWith("NEXA_PLATFORM_CONTEXT=")).findFirst().orElseThrow();
             assertThat(setCookie).contains("HttpOnly", "SameSite=Strict", "Path=/api/v1/authentication/browser-access-context-selections");
@@ -262,7 +268,8 @@ class AuthenticationFlowIT extends PostgresIntegrationSupport {
             mockMvc.perform(withBrowserCsrf(post(path).header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).header("X-Nexa-Surface", "PLATFORM")
                     .cookie(cookie).contentType(MediaType.APPLICATION_JSON).content(selection))).andExpect(status().isUnauthorized());
         } finally {
-            deleteSecondWorkspace(secondContext);
+            if (secondContext != null) deleteSecondWorkspace(secondContext);
+            deleteIsolatedIdentity(identity);
         }
     }
 
