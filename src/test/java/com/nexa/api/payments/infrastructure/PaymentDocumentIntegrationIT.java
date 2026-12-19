@@ -77,11 +77,11 @@ class PaymentDocumentIntegrationIT extends PaymentIntegrationSupport {
             Boolean canReadAuditSafeMetadata = workerJdbc.queryForObject("select has_column_privilege(current_user, "
                     + "'audit.event', 'safe_metadata', 'SELECT')", Boolean.class);
             Boolean canReadPaymentEventPaymentId = workerJdbc.queryForObject("select has_column_privilege(current_user, "
-                    + "'payments.payment_event', 'payment_id', 'SELECT')", Boolean.class);
+                    + "'payments.payment_event_record', 'payment_id', 'SELECT')", Boolean.class);
             Boolean canReadPaymentEventEventKey = workerJdbc.queryForObject("select has_column_privilege(current_user, "
-                    + "'payments.payment_event', 'event_key', 'SELECT')", Boolean.class);
+                    + "'payments.payment_event_record', 'event_key', 'SELECT')", Boolean.class);
             Boolean canReadPaymentEventMetadata = workerJdbc.queryForObject("select has_column_privilege(current_user, "
-                    + "'payments.payment_event', 'event_type', 'SELECT')", Boolean.class);
+                    + "'payments.payment_event_record', 'event_type', 'SELECT')", Boolean.class);
             UUID outboxEventId = CanonicalOutbox.append(workerJdbc, "PAYMENT_SUCCEEDED", "Payment", route.paymentId(),
                     route.tenantId().value(), route.workspaceId().value(), Instant.now(),
                     "payment-" + route.paymentId(), null, "1.0", Map.of("paymentId", route.paymentId()));

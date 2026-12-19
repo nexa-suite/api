@@ -216,7 +216,12 @@ these versions and capabilities:
   guard. Parent-local item uniqueness and arrival replay uniqueness remain
   native constraints.
 
-Drain the old API before applying the candidate migrations through V63.
+- V64 normalizes payment attempts and events. Both inherit Payment scope;
+  attempt sequence and event idempotency keys remain native. The callback
+  worker uses its existing restricted grants on the physical records, and
+  interactive reads retain the existing SQL interface.
+
+Drain the old API before applying the candidate migrations through V64.
 Validate the new binding before starting the candidate. V54 locks the lot and
 referencing tables while it builds and validates the replacement keys. V55
 locks the evidence tables and their parents while it validates their links.

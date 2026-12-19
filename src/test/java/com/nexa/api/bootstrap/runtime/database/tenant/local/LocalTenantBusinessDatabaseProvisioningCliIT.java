@@ -162,6 +162,9 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		seedDeliveryLinesAndEvents(admin, delivery, returns);
 		seedDeliveryLinesAndEvents(admin, otherDelivery, otherReturns);
 		var legacyDeliveryLines = deliveryLinesAndEvents(admin);
+		seedPaymentHistory(admin, delivery);
+		seedPaymentHistory(admin, otherDelivery);
+		var legacyPaymentHistory = paymentHistory(admin);
 		var legacyDeliveryEvidence = deliveryEvidence(admin);
 		migrateTenantDatabaseTo(jdbcUrl, "55");
 		seedCatalogAndDocuments(admin, returns, firstAccountId, firstBuyerMembershipId, "12.3456");
@@ -207,6 +210,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertMigratedInventoryLot(jdbcUrl, admin, returns, otherReturns);
 		assertThat(deliveryEvidence(admin)).isEqualTo(legacyDeliveryEvidence);
 		assertThat(deliveryLinesAndEvents(admin)).isEqualTo(legacyDeliveryLines);
+		assertThat(paymentHistory(admin)).isEqualTo(legacyPaymentHistory);
+		assertPaymentHistoryScope(jdbcUrl, delivery, otherDelivery);
 		assertDeliveryLineScope(jdbcUrl, admin, delivery, otherDelivery);
 		assertMigratedDeliveryEvidence(jdbcUrl, admin, delivery, otherDelivery);
 		assertThat(catalogAndDocuments(admin)).isEqualTo(legacyCatalogAndDocuments);
@@ -230,7 +235,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				"sales.sales_order_event_record", "logistics.dispatch_event_record", "logistics.fulfillment_event_record",
 				"warehouse.physical_allocation_event_record", "warehouse.inventory_transfer_history_record",
 				"logistics.delivery_load_event_record", "logistics.delivery_attempt_line_record",
-				"logistics.continuation_delivery_line_record", "logistics.delivery_event_record"));
+				"logistics.continuation_delivery_line_record", "logistics.delivery_event_record",
+				"payments.payment_attempt_record", "payments.payment_event_record"));
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.verify(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity, credentialReference))
 				.doesNotThrowAnyException();
@@ -256,6 +262,64 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 					INSERT INTO warehouse.physical_allocation_event (id,tenant_id,workspace_id,physical_allocation_id,event_type,actor_membership_id,occurred_at)
 					VALUES (?,?,?,?,'CONSUMED',?,now())
 					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("allocation"), ids.get("actor")));
+		}
+	}
+
+	private static void seedPaymentHistory(JdbcTemplate admin, Map<String, UUID> ids) {
+		for (String key : Set.of("receivable", "payment", "paymentAttempt", "paymentEvent")) {
+			ids.put(key, UUID.randomUUID());
+		}
+		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
+		sql.update("""
+				INSERT INTO payments.receivable (id,tenant_id,workspace_id,client_account_id,subject_type,subject_id,
+				    receivable_number,currency,amount,amount_paid,due_at,status,created_at,updated_at)
+				VALUES (:receivable,:tenant,:workspace,:account,'SALES_ORDER',:order,'REC-V64','PEN',20,20,
+				    now()+interval '1 day','PAID',now(),now())
+				""", ids);
+		sql.update("""
+				INSERT INTO payments.payment (id,tenant_id,workspace_id,client_account_id,receivable_id,
+				    created_by_membership_id,method,status,amount,currency,idempotency_key,created_at,updated_at)
+				VALUES (:payment,:tenant,:workspace,:account,:receivable,:buyer,'CARD_STRIPE','SUCCEEDED',20,'PEN',
+				    'payment-v64',now(),now())
+				""", ids);
+		sql.update("""
+				INSERT INTO payments.payment_attempt (id,tenant_id,workspace_id,payment_id,attempt_number,status,
+				    provider_reference,failure_code,failure_detail,created_at)
+				VALUES (:paymentAttempt,:tenant,:workspace,:payment,1,'FAILED','fixture-transaction','DECLINED','historical detail',now())
+				""", ids);
+		sql.update("""
+				INSERT INTO payments.payment_event (id,tenant_id,workspace_id,payment_id,event_type,event_key,occurred_at)
+				VALUES (:paymentEvent,:tenant,:workspace,:payment,'PAYMENT_SUCCEEDED','payment-event-v64',now())
+				""", ids);
+	}
+
+	private static Map<String, java.util.List<Map<String, Object>>> paymentHistory(JdbcTemplate jdbc) {
+		return Map.of("attempts", jdbc.queryForList("SELECT * FROM payments.payment_attempt ORDER BY id"),
+				"events", jdbc.queryForList("SELECT * FROM payments.payment_event ORDER BY id"));
+	}
+
+	private static void assertPaymentHistoryScope(String jdbcUrl, Map<String, UUID> ids, Map<String, UUID> other) throws Exception {
+		try (Connection worker = DriverManager.getConnection(jdbcUrl, "nexa_payments_worker", PAYMENTS_WORKER_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(worker, true));
+			assertThat(scoped.queryForList("SELECT payment_id FROM payments.payment_event_record", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT payment_id FROM payments.payment_event_record", UUID.class)).containsExactly(ids.get("payment"));
+			assertThat(scoped.queryForList("SELECT payment_id FROM payments.payment_attempt_record", UUID.class)).containsExactly(ids.get("payment"));
+			assertSqlState("42501", () -> scoped.queryForList("SELECT event_type FROM payments.payment_event_record", String.class));
+			assertSqlState("42501", () -> scoped.queryForList("SELECT failure_detail FROM payments.payment_attempt_record", String.class));
+			assertSqlState("42501", () -> scoped.update("""
+					INSERT INTO payments.payment_attempt_record (id,payment_id,attempt_number,status,created_at)
+					VALUES (?,?,2,'SUCCEEDED',now())
+					""", UUID.randomUUID(), other.get("payment")));
+			assertThat(scoped.update("""
+					INSERT INTO payments.payment_attempt_record (id,payment_id,attempt_number,status,created_at)
+					VALUES (?,?,2,'SUCCEEDED',now())
+					""", UUID.randomUUID(), ids.get("payment"))).isEqualTo(1);
+			assertThat(scoped.update("""
+					INSERT INTO payments.payment_event_record (id,payment_id,event_type,event_key,occurred_at)
+					VALUES (?,?,'PAYMENT_SUCCEEDED','payment-event-v64',now()) ON CONFLICT (payment_id,event_key) DO NOTHING
+					""", UUID.randomUUID(), ids.get("payment"))).isZero();
 		}
 	}
 

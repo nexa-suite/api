@@ -86,6 +86,7 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
     private final ReceivableCommands receivables;
     private final ReceivablePaymentAccess receivableAccess;
     private final WorkspaceDirectory workspaces;
+    private final boolean tenantBound;
     private final BusinessDocumentCommands documents;
     private final BusinessEvidenceQuery businessEvidence;
     private final CustomerAccountQuery customerAccounts;
@@ -115,7 +116,7 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
                 metrics == null ? null : metrics.getIfAvailable(), receivableApplications, creditPayments,
                 receivables, documents == null ? null : documents.getIfAvailable(), businessEvidence,
                 customerAccounts, salesOrders, canonicalOutbox,
-                receivableAccess, workspaces, walletRechargeEvents);
+                receivableAccess, workspaces, walletRechargeEvents, false);
     }
 
     /** Creates a short-lived Payments adapter bound only to the JDBC session supplied by Tenant routing. */
@@ -130,7 +131,7 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
                 creditPayments, receivables, Objects.requireNonNull(documents,
                         "Tenant-bound Business Documents command is required"),
                 businessEvidence, customerAccounts, salesOrders,
-                canonicalOutbox, receivableAccess, null, null);
+                canonicalOutbox, receivableAccess, null, null, true);
     }
 
     private PaymentService(JdbcTemplate jdbc, StripePaymentProvider stripe, String publishableKey,
@@ -141,7 +142,8 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
                            CustomerAccountQuery customerAccounts, PaymentSalesSource salesOrders,
                            CanonicalOutboxPort canonicalOutbox, ReceivablePaymentAccess receivableAccess,
                            WorkspaceDirectory workspaces,
-                           ObjectProvider<BuyerWalletRechargeProviderEventProcessor> walletRechargeEvents) {
+                           ObjectProvider<BuyerWalletRechargeProviderEventProcessor> walletRechargeEvents,
+                           boolean tenantBound) {
         this.jdbc = jdbc; this.stripe = stripe; this.publishableKey = publishableKey == null ? "" : publishableKey;
         this.canonicalOutbox = canonicalOutbox;
         this.webhookSecret = webhookSecret == null ? "" : webhookSecret;
@@ -152,6 +154,7 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
         this.receivables = receivables;
         this.receivableAccess = receivableAccess;
         this.workspaces = workspaces;
+        this.tenantBound = tenantBound;
         this.documents = documents;
         this.businessEvidence = businessEvidence;
         this.customerAccounts = customerAccounts;
@@ -657,10 +660,15 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
 
     private void recordProviderAttemptForScope(UUID tenantId, UUID workspaceId, UUID paymentId, String status,
             String providerReference) {
-        jdbc.update("insert into payments.payment_attempt (id,tenant_id,workspace_id,payment_id,attempt_number,status,provider_reference,failure_code,created_at) "
-                        + "select ?,p.tenant_id,p.workspace_id,p.id,coalesce((select max(a.attempt_number)+1 from payments.payment_attempt a where a.payment_id=p.id),1),?,?,case when ?='FAILED' then 'PROVIDER_DECLINED' else null end,current_timestamp "
-                        + "from payments.payment p where p.tenant_id=? and p.workspace_id=? and p.id=? "
-                        + "and not exists (select 1 from payments.payment_attempt a where a.payment_id=p.id and a.provider_reference is not distinct from ? and a.status=?)",
+        jdbc.update("""
+                INSERT INTO payments.payment_attempt_record
+                    (id,payment_id,attempt_number,status,provider_reference,failure_code,created_at)
+                SELECT ?,p.id,COALESCE((SELECT max(a.attempt_number)+1 FROM payments.payment_attempt_record a WHERE a.payment_id=p.id),1),
+                    ?,?,CASE WHEN ?='FAILED' THEN 'PROVIDER_DECLINED' ELSE NULL END,current_timestamp
+                FROM payments.payment p WHERE p.tenant_id=? AND p.workspace_id=? AND p.id=?
+                AND NOT EXISTS (SELECT 1 FROM payments.payment_attempt_record a
+                    WHERE a.payment_id=p.id AND a.provider_reference IS NOT DISTINCT FROM ? AND a.status=?)
+                """,
                 UUID.randomUUID(), status, providerReference, status, tenantId, workspaceId, paymentId,
                 providerReference, status);
     }
@@ -1500,7 +1508,16 @@ public class PaymentService implements PaymentPersistencePort, TenantPaymentSess
         UUID actorMembershipId = jdbc.queryForObject("select created_by_membership_id from payments.payment where tenant_id=? and workspace_id=? and id=?", UUID.class, payment.tenantId(), payment.workspaceId(), payment.id());
         receivableApplications.apply(new ReceivableApplicationCommands.Request(payment.tenantId(), payment.workspaceId(),
                 actorMembershipId, receivable.id(), payment.id(), payment.amount(), payment.currency(), eventKey, Instant.now()));
-        jdbc.update("insert into payments.payment_event (id,tenant_id,workspace_id,payment_id,event_type,event_key,occurred_at) values (?,?,?,?,?,?,current_timestamp) on conflict (payment_id,event_key) do nothing", UUID.randomUUID(), tenant(payment), workspace(payment), payment.id(), "PAYMENT_SUCCEEDED", eventKey);
+        if (tenantBound) {
+            jdbc.update("""
+                    INSERT INTO payments.payment_event_record (id,payment_id,event_type,event_key,occurred_at)
+                    SELECT ?,p.id,'PAYMENT_SUCCEEDED',?,current_timestamp FROM payments.payment p
+                    WHERE p.tenant_id=? AND p.workspace_id=? AND p.id=?
+                    ON CONFLICT (payment_id,event_key) DO NOTHING
+                    """, UUID.randomUUID(), eventKey, tenant(payment), workspace(payment), payment.id());
+        } else {
+            jdbc.update("insert into payments.payment_event (id,tenant_id,workspace_id,payment_id,event_type,event_key,occurred_at) values (?,?,?,?,?,?,current_timestamp) on conflict (payment_id,event_key) do nothing", UUID.randomUUID(), tenant(payment), workspace(payment), payment.id(), "PAYMENT_SUCCEEDED", eventKey);
+        }
         enqueuePaymentReceipt(payment, receivable, eventKey);
         outbox(payment, "PAYMENT_SUCCEEDED", Map.of("paymentId", payment.id(), "receivableId", receivable.id(), "amount", payment.amount(), "currency", payment.currency()));
     }

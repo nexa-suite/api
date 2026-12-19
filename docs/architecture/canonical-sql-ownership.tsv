@@ -114,7 +114,9 @@ payments.financial_adjustment	BC07	V91__fulfillment_financial_completion.sql:870
 payments.financial_ledger_entry	BC07	V91__fulfillment_financial_completion.sql:917 CREATE TABLE; explicit Credit & Receivables ownership exception.
 payments.payment	BC08	V43__create_receivables_credit_and_payments.sql:58 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 payments.payment_attempt	BC08	V43__create_receivables_credit_and_payments.sql:102 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+payments.payment_attempt_record	BC08	db/tenant-migration/V64__normalize_payment_attempt_and_event_scope.sql:7 RENAME TO; owning payment scope.
 payments.payment_event	BC08	V43__create_receivables_credit_and_payments.sql:178 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+payments.payment_event_record	BC08	db/tenant-migration/V64__normalize_payment_attempt_and_event_scope.sql:53 RENAME TO; owning payment scope.
 payments.payment_reconciliation_case	BC08	V78__add_payment_reconciliation_cases.sql:4 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 payments.receivable	BC07	V43__create_receivables_credit_and_payments.sql:27 CREATE TABLE; explicit Credit & Receivables ownership exception.
 payments.receivable_allocation	BC07	V43__create_receivables_credit_and_payments.sql:119 CREATE TABLE; explicit Credit & Receivables ownership exception.
