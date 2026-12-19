@@ -433,6 +433,7 @@ docker run --rm --network container:nexa-modern-api --user "$(id -u):$(id -g)" \
 	-e NEXA_FLYWAY_ENABLED=false \
 	-e NEXA_TENANT_BUSINESS_LOCAL_CREDENTIALS_DIRECTORY=/workspace/.local/tenant-databases \
 	-e MAVEN_USER_HOME=/maven-home/.m2 \
+	-e MAVEN_CONFIG=/maven-home/.m2 \
 	-e MAVEN_OPTS=-Dmaven.repo.local=/maven-home/.m2/repository \
 	-v "$HOME/.m2:/maven-home/.m2" \
 	-v "$API_DIRECTORY:/workspace" -w /workspace \

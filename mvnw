@@ -113,6 +113,7 @@ while IFS="=" read -r key value; do
   case "${key-}" in
   distributionUrl) distributionUrl=$(trim "${value-}") ;;
   distributionSha256Sum) distributionSha256Sum=$(trim "${value-}") ;;
+  distributionSha256SumTarGz) distributionSha256SumTarGz=$(trim "${value-}") ;;
   esac
 done <"$scriptDir/.mvn/wrapper/maven-wrapper.properties"
 [ -n "${distributionUrl-}" ] || die "cannot read distributionUrl property in $scriptDir/.mvn/wrapper/maven-wrapper.properties"
@@ -179,6 +180,10 @@ verbose "Downloading to: $TMP_DOWNLOAD_DIR/$distributionUrlName"
 if ! command -v unzip >/dev/null; then
   distributionUrl="${distributionUrl%.zip}.tar.gz"
   distributionUrlName="${distributionUrl##*/}"
+  if [ -n "${distributionSha256Sum-}" ]; then
+    [ -n "${distributionSha256SumTarGz-}" ] || die "Missing checksum for the pinned tar.gz Maven distribution"
+    distributionSha256Sum="$distributionSha256SumTarGz"
+  fi
 fi
 
 # verbose opt
@@ -199,13 +204,17 @@ if [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
       -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$1"
   }
   if ! download_with_curl "$distributionUrl"; then
-    # The two Maven Central endpoints serve the same pinned distribution.
+    # Apache release servers provide the same checksum-pinned Maven archive
+    # independently of Maven Central, which may throttle shared CI runners.
     case "$distributionUrl" in
-      https://repo.maven.apache.org/maven2/*)
+      https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/*/apache-maven-*-bin.*)
         [ -n "${distributionSha256Sum-}" ] || die "curl: Failed to fetch $distributionUrl"
-        alternateUrl="https://repo1.maven.org/maven2/${distributionUrl#https://repo.maven.apache.org/maven2/}"
-        verbose "Retrying the checksum-pinned Maven distribution using the second Maven Central endpoint"
-        download_with_curl "$alternateUrl" || die "curl: Failed to fetch Maven distribution from both Maven Central endpoints"
+        distributionVersion="${distributionUrlNameMain#apache-maven-}"
+        releasePath="maven/maven-3/$distributionVersion/binaries/$distributionUrlName"
+        verbose "Retrying the checksum-pinned Maven distribution using Apache release servers"
+        download_with_curl "https://downloads.apache.org/$releasePath" ||
+          download_with_curl "https://archive.apache.org/dist/$releasePath" ||
+          die "curl: Failed to fetch Maven distribution from Maven Central and Apache release servers"
         ;;
       *) die "curl: Failed to fetch $distributionUrl" ;;
     esac
