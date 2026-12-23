@@ -227,7 +227,23 @@ these versions and capabilities:
   restricted columns on the physical records. Runtime projections preserve
   the historical SQL interface.
 
-Drain the old API before applying the candidate migrations through V65.
+- V66 normalizes historical product prices. Product supplies the scope,
+  and the temporal exclusion constraint remains native. The invoker-security
+  view preserves price metadata, cancellation history and existing SQL access.
+
+- V67 normalizes historical product asset references. Product supplies the
+  scope, and the asset path remains unique per product. The tenant seed
+  importer retains idempotent insertion on the physical key.
+
+- V68 normalizes commitment lines. Commitment provides the scope, preserving
+  the quantity, pricing facts, optional purchase request line and the unique
+  commitment/SKU key. The write trigger verifies the SKU scope.
+
+- V69 normalizes purchase request and manual sales order draft lines.
+  Each draft supplies scope. SKU and product family references retain scoped
+  validation, and the unique draft/SKU key and historical snapshots remain.
+
+Drain the old API before applying the candidate migrations through V69.
 Validate the new binding before starting the candidate. V54 locks the lot and
 referencing tables while it builds and validates the replacement keys. V55
 locks the evidence tables and their parents while it validates their links.

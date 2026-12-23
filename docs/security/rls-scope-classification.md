@@ -114,6 +114,8 @@ uses invoker-security compatibility views.
 V65 forces subscription-derived scope on commercial push claims and attempts.
 The traceability worker retains only its existing permissible columns on the
 physical records; the runtime uses invoker-security compatibility views.
-The central compatibility schema remains at V204.
+V66 forces product-derived scope on historical commercial product prices
+and prevents product identity and scope moves. V67 applies the same parent-derived scope to product asset references, preserving the invocation-security compatibility view. The central compatibility
+schema remains at V204. V68 enforces commitment-derived scope and verifies the referenced SKU on every commercial commitment line write. V69 forces draft-derived scope for purchase request and manual sales order draft lines and validates their catalog references.
 
 `RlsRuntimeDatabaseIsolationIT` verifies missing scope, wrong tenant, wrong workspace, guessed foreign UUID, pooled-connection cleanup, stale claim fencing, and non-owner/non-BYPASSRLS runtime identity when PostgreSQL is available. `ModernPostgresMigrationTests` verifies the v0.16 forced-policy inventory, `USING`, `WITH CHECK`, lease columns, financial snapshots, and fresh PostgreSQL 18 construction. V91 temporarily removes `FORCE` only for its owner-controlled transactional compatibility backfill, then restores it before commit; this requires real PostgreSQL execution for certification.

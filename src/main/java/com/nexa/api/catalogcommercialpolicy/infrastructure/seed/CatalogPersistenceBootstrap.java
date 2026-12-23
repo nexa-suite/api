@@ -83,7 +83,7 @@ public class CatalogPersistenceBootstrap {
                 for (var scope : scopes) {
                     Workspace workspace = new Workspace(scope.tenantId(), scope.workspaceId());
                     setTransactionScope(workspace);
-                    importWorkspace(jdbc, workspace, seeds, now);
+                    importWorkspace(jdbc, workspace, seeds, now, false);
                 }
                 var last = scopes.getLast();
                 cursorTenant = last.tenantId(); cursorWorkspace = last.workspaceId();
@@ -116,7 +116,7 @@ public class CatalogPersistenceBootstrap {
         if (existingProducts != 0) {
             throw new IllegalStateException("Existing catalog items conflict with the local fixture; refusing to overwrite them");
         }
-        importWorkspace(targetJdbc, new Workspace(tenantId, workspaceId), seeds, Instant.now());
+        importWorkspace(targetJdbc, new Workspace(tenantId, workspaceId), seeds, Instant.now(), true);
     }
 
     private static int countProducts(JdbcTemplate targetJdbc, UUID tenantId, UUID workspaceId, List<String> itemIds) {
@@ -130,7 +130,7 @@ public class CatalogPersistenceBootstrap {
         return count == null ? 0 : count;
     }
 
-    private void importWorkspace(JdbcTemplate targetJdbc, Workspace workspace, List<CatalogPersistenceSeedItemRecord> seeds, Instant now) {
+    private void importWorkspace(JdbcTemplate targetJdbc, Workspace workspace, List<CatalogPersistenceSeedItemRecord> seeds, Instant now, boolean tenantDatabase) {
         int claimed = targetJdbc.update("insert into catalog_management.seed_import_history (tenant_id,workspace_id,seed_version,seed_checksum,imported_at) values (?,?,?,?,?) on conflict (tenant_id,workspace_id,seed_version) do nothing",
                 workspace.tenantId(), workspace.workspaceId(), seedVersion, seedChecksum, timestamp(now));
         if (claimed == 0) return;
@@ -152,9 +152,20 @@ public class CatalogPersistenceBootstrap {
                     persistedProduct, workspace.tenantId(), workspace.workspaceId(), seed.presentation(), "UNIT", timestamp(now));
             targetJdbc.update("insert into catalog_management.product_visibility (product_id,tenant_id,workspace_id,buyer_visible,sales_visible,warehouse_visible,logistics_visible,version,updated_at) values (?,?,?,?,?,?,?,0,?) on conflict (product_id) do nothing",
                     persistedProduct, workspace.tenantId(), workspace.workspaceId(), seed.buyerVisible(), true, true, true, timestamp(now));
-            targetJdbc.update("insert into catalog_management.product_asset_reference (id,tenant_id,workspace_id,product_id,asset_path,file_name,alt_text,sort_order) values (?,?,?,?,?,?,?,0) on conflict (tenant_id,workspace_id,product_id,asset_path) do nothing",
-                    UUID.nameUUIDFromBytes((workspace.tenantId() + ":" + workspace.workspaceId() + ":asset:" + seed.catalogItemId() + ":" + seed.imageFileName()).getBytes(StandardCharsets.UTF_8)),
-                    workspace.tenantId(), workspace.workspaceId(), persistedProduct, seed.imageUrl(), seed.imageFileName(), seed.itemName());
+            UUID assetId = UUID.nameUUIDFromBytes((workspace.tenantId() + ":" + workspace.workspaceId() + ":asset:" + seed.catalogItemId() + ":" + seed.imageFileName()).getBytes(StandardCharsets.UTF_8));
+            if (tenantDatabase) {
+                targetJdbc.update("""
+                        insert into catalog_management.product_asset_reference_record
+                            (id,product_id,asset_path,file_name,alt_text,sort_order)
+                        select ?,p.id,?,?,?,0 from catalog_management.product p
+                        where p.id=? and p.tenant_id=? and p.workspace_id=?
+                        on conflict (product_id,asset_path) do nothing
+                        """, assetId, seed.imageUrl(), seed.imageFileName(), seed.itemName(),
+                        persistedProduct, workspace.tenantId(), workspace.workspaceId());
+            } else {
+                targetJdbc.update("insert into catalog_management.product_asset_reference (id,tenant_id,workspace_id,product_id,asset_path,file_name,alt_text,sort_order) values (?,?,?,?,?,?,?,0) on conflict (tenant_id,workspace_id,product_id,asset_path) do nothing",
+                        assetId, workspace.tenantId(), workspace.workspaceId(), persistedProduct, seed.imageUrl(), seed.imageFileName(), seed.itemName());
+            }
             Integer priceCount = targetJdbc.queryForObject("select count(*) from catalog_management.product_price where tenant_id=? and workspace_id=? and product_id=? and source_code=? and cancelled_at is null", Integer.class,
                     workspace.tenantId(), workspace.workspaceId(), persistedProduct, seed.sourcePriceCode());
             if (priceCount == null || priceCount == 0) {

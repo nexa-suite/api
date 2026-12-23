@@ -169,6 +169,18 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		migrateTenantDatabaseTo(jdbcUrl, "55");
 		seedCatalogAndDocuments(admin, returns, firstAccountId, firstBuyerMembershipId, "12.3456");
 		seedCatalogAndDocuments(admin, otherReturns, secondAccountId, secondBuyerMembershipId, "98.7654");
+		seedHistoricalProductPrice(admin, returns);
+		seedHistoricalProductPrice(admin, otherReturns);
+		var legacyProductPrices = admin.queryForList("SELECT * FROM catalog_management.product_price ORDER BY id");
+		seedHistoricalProductAsset(admin, returns);
+		seedHistoricalProductAsset(admin, otherReturns);
+		var legacyProductAssets = admin.queryForList("SELECT * FROM catalog_management.product_asset_reference ORDER BY id");
+		seedHistoricalCommitmentLine(admin, returns, firstAccountId);
+		seedHistoricalCommitmentLine(admin, otherReturns, secondAccountId);
+		var legacyCommitmentLines = admin.queryForList("SELECT * FROM sales.commercial_commitment_line ORDER BY id");
+		seedHistoricalDraftLines(admin, returns, firstAccountId, firstBuyerMembershipId);
+		seedHistoricalDraftLines(admin, otherReturns, secondAccountId, secondBuyerMembershipId);
+		var legacyDraftLines = draftLines(admin);
 		var legacyCatalogAndDocuments = catalogAndDocuments(admin);
 		var legacyBacking = inventoryBacking(admin);
 		var legacyPromotionTargets = promotionTargets(admin);
@@ -220,6 +232,14 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertDeliveryLineScope(jdbcUrl, admin, delivery, otherDelivery);
 		assertMigratedDeliveryEvidence(jdbcUrl, admin, delivery, otherDelivery);
 		assertThat(catalogAndDocuments(admin)).isEqualTo(legacyCatalogAndDocuments);
+		assertThat(admin.queryForList("SELECT * FROM catalog_management.product_price ORDER BY id")).isEqualTo(legacyProductPrices);
+		assertHistoricalProductPriceScope(jdbcUrl, returns, otherReturns);
+		assertThat(admin.queryForList("SELECT * FROM catalog_management.product_asset_reference ORDER BY id")).isEqualTo(legacyProductAssets);
+		assertHistoricalProductAssetScope(jdbcUrl, returns, otherReturns);
+		assertThat(admin.queryForList("SELECT * FROM sales.commercial_commitment_line ORDER BY id")).isEqualTo(legacyCommitmentLines);
+		assertHistoricalCommitmentLineScope(jdbcUrl, returns, otherReturns);
+		assertThat(draftLines(admin)).isEqualTo(legacyDraftLines);
+		assertHistoricalDraftLineScope(jdbcUrl, returns, otherReturns);
 		assertCatalogAndDocumentScope(jdbcUrl, admin, returns, otherReturns);
 		assertThat(inventoryBacking(admin)).isEqualTo(legacyBacking);
 		assertInventoryBackingScope(jdbcUrl, admin, returns, otherReturns);
@@ -242,7 +262,9 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				"logistics.delivery_load_event_record", "logistics.delivery_attempt_line_record",
 				"logistics.continuation_delivery_line_record", "logistics.delivery_event_record",
 				"payments.payment_attempt_record", "payments.payment_event_record",
-				"notifications.push_delivery_claim_record", "notifications.push_delivery_attempt_record"));
+				"notifications.push_delivery_claim_record", "notifications.push_delivery_attempt_record",
+                "catalog_management.product_price_record", "catalog_management.product_asset_reference_record", "sales.commercial_commitment_line_record", "sales.manual_sales_order_draft_line_record",
+                "sales.purchase_request_draft_line_record"));
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.verify(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity, credentialReference))
 				.doesNotThrowAnyException();
@@ -543,6 +565,171 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 					INSERT INTO warehouse.inventory_backing_position (id,tenant_id,workspace_id,backing_line_id,warehouse_id,quantity,created_at)
 					VALUES (?,?,?,?,?,1,now())
 					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("backingLine"), other.get("warehouse")));
+		}
+	}
+
+	private static void seedHistoricalDraftLines(JdbcTemplate admin, Map<String, UUID> ids, UUID account, UUID buyer) {
+		for (String key : Set.of("manualDraft", "manualDraftLine", "purchaseDraft", "purchaseDraftLine")) {
+			ids.put(key, UUID.randomUUID());
+		}
+		var args = new HashMap<String, Object>(ids);
+		args.put("account", account);
+		args.put("buyer", buyer);
+		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
+		sql.update("""
+				INSERT INTO sales.manual_sales_order_draft (id,tenant_id,workspace_id,created_by_membership_id,client_account_id,created_at,updated_at)
+				VALUES (:manualDraft,:tenant,:workspace,:actor,:account,now(),now())
+				""", args);
+		sql.update("""
+				INSERT INTO sales.purchase_request_draft (id,tenant_id,workspace_id,buyer_membership_id,client_account_id,created_at,updated_at)
+				VALUES (:purchaseDraft,:tenant,:workspace,:buyer,:account,now(),now())
+				""", args);
+		sql.update("""
+				INSERT INTO sales.manual_sales_order_draft_line
+				    (id,tenant_id,workspace_id,draft_id,sku_id,catalog_item_id,product_family_id,
+				     product_family_code_snapshot,product_family_name_snapshot,sku_code_snapshot,presentation_snapshot,
+				     unit_of_measure,quantity,base_unit_price,effective_unit_price,discount_amount,currency,availability_status,created_at,updated_at)
+				VALUES (:manualDraftLine,:tenant,:workspace,:manualDraft,:sku,'FIXTURE',:family,
+				    'HISTORICAL','Historical family','SKU','Fixture unit','UNIT',5.25,12.3456,10.1234,2.2222,'PEN','AVAILABLE',now(),now())
+				""", args);
+		sql.update("""
+				INSERT INTO sales.purchase_request_draft_line
+				    (id,tenant_id,workspace_id,draft_id,sku_id,sku_code_snapshot,presentation_snapshot,
+				     quantity,unit,base_unit_price,effective_unit_price,discount_amount,currency,created_at,updated_at)
+				VALUES (:purchaseDraftLine,:tenant,:workspace,:purchaseDraft,:sku,'SKU','Fixture unit',4.25,'UNIT',
+				    12.3456,10.1234,2.2222,'PEN',now(),now())
+				""", args);
+	}
+
+	private static Map<String, java.util.List<Map<String, Object>>> draftLines(JdbcTemplate jdbc) {
+		return Map.of("manual", jdbc.queryForList("SELECT * FROM sales.manual_sales_order_draft_line ORDER BY id"),
+				"purchase", jdbc.queryForList("SELECT * FROM sales.purchase_request_draft_line ORDER BY id"));
+	}
+
+	private static void assertHistoricalDraftLineScope(String jdbcUrl, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM sales.manual_sales_order_draft_line", UUID.class)).isEmpty();
+			assertThat(scoped.queryForList("SELECT id FROM sales.purchase_request_draft_line", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM sales.manual_sales_order_draft_line", UUID.class))
+					.containsExactly(ids.get("manualDraftLine"));
+			assertThat(scoped.queryForList("SELECT id FROM sales.purchase_request_draft_line", UUID.class))
+					.containsExactly(ids.get("purchaseDraftLine"));
+			assertSqlState("23503", () -> scoped.update("UPDATE sales.manual_sales_order_draft_line_record SET product_family_id=? WHERE id=?",
+					other.get("family"), ids.get("manualDraftLine")));
+			assertSqlState("23503", () -> scoped.update("UPDATE sales.purchase_request_draft_line_record SET sku_id=? WHERE id=?",
+					other.get("sku"), ids.get("purchaseDraftLine")));
+			assertThat(scoped.update("DELETE FROM sales.manual_sales_order_draft_line WHERE id=?", other.get("manualDraftLine"))).isZero();
+			assertThat(scoped.update("DELETE FROM sales.purchase_request_draft_line WHERE id=?", other.get("purchaseDraftLine"))).isZero();
+		}
+	}
+
+	private static void seedHistoricalCommitmentLine(JdbcTemplate admin, Map<String, UUID> ids, UUID account) {
+		ids.put("historicalCommitment", UUID.randomUUID());
+		ids.put("historicalCommitmentLine", UUID.randomUUID());
+		admin.update("""
+				INSERT INTO sales.commercial_commitment (id,tenant_id,workspace_id,client_account_id,status,created_at,updated_at,origin_type)
+				VALUES (?,?,?,?,'ACTIVE',now(),now(),'DIRECT_ORDER')
+				""", ids.get("historicalCommitment"), ids.get("tenant"), ids.get("workspace"), account);
+		admin.update("""
+				INSERT INTO sales.commercial_commitment_line
+				    (id,tenant_id,workspace_id,commitment_id,sku_id,sku_code_snapshot,quantity,unit,currency,created_at,unit_price_amount)
+				VALUES (?,?,?,?,?,'HISTORICAL-SKU',5.125,'UNIT','PEN',now(),12.3456)
+				""", ids.get("historicalCommitmentLine"), ids.get("tenant"), ids.get("workspace"), ids.get("historicalCommitment"), ids.get("sku"));
+	}
+
+	private static void assertHistoricalCommitmentLineScope(String jdbcUrl, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM sales.commercial_commitment_line", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM sales.commercial_commitment_line", UUID.class))
+					.containsExactly(ids.get("historicalCommitmentLine"));
+			String insertLine = """
+					INSERT INTO sales.commercial_commitment_line
+					    (id,tenant_id,workspace_id,commitment_id,sku_id,sku_code_snapshot,quantity,unit,currency,created_at,unit_price_amount)
+					VALUES (?,?,?,?,?,'FIXTURE',1,'UNIT','PEN',now(),12)
+					""";
+			assertSqlState("23503", () -> scoped.update(insertLine, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"),
+					ids.get("historicalCommitment"), other.get("sku")));
+			assertSqlState("23503", () -> scoped.update(insertLine, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"),
+					other.get("historicalCommitment"), ids.get("sku")));
+			assertSqlState("23505", () -> scoped.update(insertLine, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"),
+					ids.get("historicalCommitment"), ids.get("sku")));
+			assertThat(scoped.update("DELETE FROM sales.commercial_commitment_line WHERE id=?",
+					other.get("historicalCommitmentLine"))).isZero();
+		}
+	}
+
+	private static void seedHistoricalProductAsset(JdbcTemplate admin, Map<String, UUID> ids) {
+		ids.put("productAsset", UUID.randomUUID());
+		admin.update("""
+				INSERT INTO catalog_management.product_asset_reference
+				    (id,tenant_id,workspace_id,product_id,asset_path,file_name,alt_text,sort_order)
+				VALUES (?,?,?,?,'/catalog-items/historical.png','historical.png','Historical product image',7)
+				""", ids.get("productAsset"), ids.get("tenant"), ids.get("workspace"), ids.get("product"));
+	}
+
+	private static void assertHistoricalProductAssetScope(String jdbcUrl, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.product_asset_reference", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.product_asset_reference", UUID.class))
+					.containsExactly(ids.get("productAsset"));
+			String insertAsset = """
+					INSERT INTO catalog_management.product_asset_reference (id,tenant_id,workspace_id,product_id,asset_path,file_name,alt_text)
+					VALUES (?,?,?,?,'/catalog-items/historical.png','historical.png','Fixture')
+					""";
+			assertSqlState("23505", () -> scoped.update(insertAsset, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("product")));
+			assertSqlState("23503", () -> scoped.update(insertAsset, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("product")));
+			assertThat(scoped.update("DELETE FROM catalog_management.product_asset_reference WHERE id=?",
+					other.get("productAsset"))).isZero();
+		}
+	}
+
+	private static void seedHistoricalProductPrice(JdbcTemplate admin, Map<String, UUID> ids) {
+		ids.put("currentProductPrice", UUID.randomUUID());
+		ids.put("cancelledProductPrice", UUID.randomUUID());
+		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
+		sql.update("""
+				INSERT INTO catalog_management.product_price
+				    (id,tenant_id,workspace_id,product_id,amount,currency,valid_from,valid_until,
+				     source_code,source_description,version,created_at,cancelled_at)
+				VALUES (:currentProductPrice,:tenant,:workspace,:product,13.4567,'PEN',now()-interval '1 day',
+				    now()+interval '1 year','V66','Historical product price',5,now(),null),
+				    (:cancelledProductPrice,:tenant,:workspace,:product,9.25,'PEN',now()-interval '2 days',
+				    now()+interval '1 day','V66','Cancelled product price',3,now()-interval '1 day',now())
+				""", ids);
+	}
+
+	private static void assertHistoricalProductPriceScope(String jdbcUrl, Map<String, UUID> ids,
+			Map<String, UUID> other) throws Exception {
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.product_price", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM catalog_management.product_price", UUID.class))
+					.containsExactlyInAnyOrder(ids.get("currentProductPrice"), ids.get("cancelledProductPrice"));
+			String insertPrice = """
+					INSERT INTO catalog_management.product_price (id,tenant_id,workspace_id,product_id,amount,currency,valid_from,valid_until,created_at)
+					VALUES (?,?,?,?,10,'PEN',now(),now()+interval '10 days',now())
+					""";
+			assertSqlState("23P01", () -> scoped.update(insertPrice, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("product")));
+			assertSqlState("23503", () -> scoped.update(insertPrice, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("product")));
+			assertThat(scoped.update("UPDATE catalog_management.product_price SET cancelled_at=now() WHERE id=?",
+					other.get("currentProductPrice"))).isZero();
+			assertThat(scoped.update("UPDATE catalog_management.product_price SET cancelled_at=now() WHERE id=?",
+					ids.get("currentProductPrice"))).isEqualTo(1);
+			assertThat(scoped.update(insertPrice, UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("product"))).isEqualTo(1);
 		}
 	}
 

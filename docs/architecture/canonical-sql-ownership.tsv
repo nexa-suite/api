@@ -16,10 +16,12 @@ catalog_management.price_list_item	BC03	V107__add_canonical_price_lists_and_cust
 catalog_management.price_list_item_record	BC03	db/tenant-migration/V56__normalize_catalog_price_and_promotion_scope.sql:9 RENAME TO; parent-scoped catalog association.
 catalog_management.product	BC03	V30__create_catalog_management.sql:48 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_asset_reference	BC03	V30__create_catalog_management.sql:99 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.product_asset_reference_record	BC03	db/tenant-migration/V67__normalize_product_asset_scope.sql:4 RENAME TO; product-owned asset reference.
 catalog_management.product_family_image	BC03	src/main/resources/db/tenant-migration/V48__create_catalog_product_family_images.sql:1 CREATE TABLE; product family photography.
 catalog_management.product_family	BC03	V40__introduce_product_families_and_sellable_skus.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_presentation	BC03	V30__create_catalog_management.sql:82 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_price	BC03	V30__create_catalog_management.sql:132 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+catalog_management.product_price_record	BC03	db/tenant-migration/V66__normalize_product_price_scope.sql:6 RENAME TO; product-owned temporal price.
 catalog_management.product_variant	BC03	V65__introduce_canonical_product_variants.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 catalog_management.product_variant_record	BC03	db/tenant-migration/V58__normalize_catalog_variant_scope.sql:7 RENAME TO; family-owned variant metadata.
 catalog_management.product_variant_code_key	BC03	db/tenant-migration/V58__normalize_catalog_variant_scope.sql:12 CREATE TABLE; unique variant code per Workspace.
@@ -138,17 +140,20 @@ sales.client_account_address	BC02	V36__create_business_commerce_foundations.sql:
 sales.client_account_membership	BC02	V10__create_sales_client_accounts.sql:29 CREATE TABLE; explicit Customer & Buyer Relationships ownership exception.
 sales.commercial_commitment	BC04	V75__create_v1_commercial_commitments.sql:4 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.commercial_commitment_line	BC04	V75__create_v1_commercial_commitments.sql:37 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+sales.commercial_commitment_line_record	BC04	db/tenant-migration/V68__normalize_commercial_commitment_line_scope.sql:7 RENAME TO; commitment-owned quantity and pricing facts.
 sales.idempotency_record	SHARED_TECHNICAL	V11__create_purchase_requests.sql:58 CREATE TABLE; explicit shared technical idempotency table.
 sales.idempotency_response	SHARED_TECHNICAL	V90__close_v014_idempotency_upgrade_gaps.sql:11 CREATE TABLE; explicit shared technical idempotency table.
 sales.manual_order_idempotency	SHARED_TECHNICAL	V36__create_business_commerce_foundations.sql:258 CREATE TABLE; explicit shared technical idempotency table.
 sales.manual_sales_order_draft	BC04	V55__create_manual_sales_order_drafts.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.manual_sales_order_draft_idempotency	SHARED_TECHNICAL	V55__create_manual_sales_order_drafts.sql:88 CREATE TABLE; explicit shared technical idempotency table.
 sales.manual_sales_order_draft_line	BC04	V55__create_manual_sales_order_drafts.sql:51 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+sales.manual_sales_order_draft_line_record	BC04	db/tenant-migration/V69__normalize_draft_line_scope.sql:16 RENAME TO; draft-owned pricing snapshots.
 sales.purchase_request	BC04	V11__create_purchase_requests.sql:1 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_draft	BC04	V41__create_canonical_purchase_request_drafts.sql:4 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_draft_destination	BC04	V41__create_canonical_purchase_request_drafts.sql:60 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_draft_idempotency	SHARED_TECHNICAL	V41__create_canonical_purchase_request_drafts.sql:107 CREATE TABLE; explicit shared technical idempotency table.
 sales.purchase_request_draft_line	BC04	V41__create_canonical_purchase_request_drafts.sql:32 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+sales.purchase_request_draft_line_record	BC04	db/tenant-migration/V69__normalize_draft_line_scope.sql:82 RENAME TO; draft-owned pricing snapshots.
 sales.purchase_request_draft_route	BC04	V41__create_canonical_purchase_request_drafts.sql:76 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_draft_warehouse_selection	BC04	V41__create_canonical_purchase_request_drafts.sql:91 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 sales.purchase_request_event	BC04	V11__create_purchase_requests.sql:45 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
