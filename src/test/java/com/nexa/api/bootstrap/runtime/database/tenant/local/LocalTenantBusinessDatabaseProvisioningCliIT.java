@@ -173,6 +173,9 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		var legacyBacking = inventoryBacking(admin);
 		var legacyPromotionTargets = promotionTargets(admin);
 		var legacyAllocationEvents = admin.queryForList("SELECT * FROM warehouse.physical_allocation_event ORDER BY id");
+		seedPushDeliveryHistory(admin, delivery);
+		seedPushDeliveryHistory(admin, otherDelivery);
+		var legacyPushDeliveryHistory = pushDeliveryHistory(admin);
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.migrate(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity)).doesNotThrowAnyException();
 		try (Connection connection = DriverManager.getConnection(
@@ -211,6 +214,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 		assertThat(deliveryEvidence(admin)).isEqualTo(legacyDeliveryEvidence);
 		assertThat(deliveryLinesAndEvents(admin)).isEqualTo(legacyDeliveryLines);
 		assertThat(paymentHistory(admin)).isEqualTo(legacyPaymentHistory);
+		assertThat(pushDeliveryHistory(admin)).isEqualTo(legacyPushDeliveryHistory);
+		assertPushDeliveryScope(jdbcUrl, delivery, otherDelivery);
 		assertPaymentHistoryScope(jdbcUrl, delivery, otherDelivery);
 		assertDeliveryLineScope(jdbcUrl, admin, delivery, otherDelivery);
 		assertMigratedDeliveryEvidence(jdbcUrl, admin, delivery, otherDelivery);
@@ -236,7 +241,8 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 				"warehouse.physical_allocation_event_record", "warehouse.inventory_transfer_history_record",
 				"logistics.delivery_load_event_record", "logistics.delivery_attempt_line_record",
 				"logistics.continuation_delivery_line_record", "logistics.delivery_event_record",
-				"payments.payment_attempt_record", "payments.payment_event_record"));
+				"payments.payment_attempt_record", "payments.payment_event_record",
+				"notifications.push_delivery_claim_record", "notifications.push_delivery_attempt_record"));
 		assertThatCode(() -> LocalTenantBusinessDatabaseProvisioningCli.verify(
 				tenantDirectory, tenantId, workspaceId, databaseIdentity, credentialReference))
 				.doesNotThrowAnyException();
@@ -262,6 +268,67 @@ class LocalTenantBusinessDatabaseProvisioningCliIT {
 					INSERT INTO warehouse.physical_allocation_event (id,tenant_id,workspace_id,physical_allocation_id,event_type,actor_membership_id,occurred_at)
 					VALUES (?,?,?,?,'CONSUMED',?,now())
 					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), other.get("allocation"), ids.get("actor")));
+		}
+	}
+
+	private static void seedPushDeliveryHistory(JdbcTemplate admin, Map<String, UUID> ids) {
+		for (String key : Set.of("pushSubscription", "pushEvent", "pushAttempt", "pushToken", "pushUser")) {
+			ids.put(key, UUID.randomUUID());
+		}
+		var sql = new NamedParameterJdbcTemplate(admin.getDataSource());
+		sql.update("""
+				INSERT INTO notifications.push_subscription
+				    (id,tenant_id,workspace_id,recipient_membership_id,user_id,surface,installation_id,platform,
+				     provider_token_hash,status,created_at,updated_at,last_seen_at,version)
+				VALUES (:pushSubscription,:tenant,:workspace,:buyer,:pushUser,'PORTAL',
+				    :pushSubscription::text,'ANDROID',repeat('a',64),'ENABLED',now(),now(),now(),0)
+				""", ids);
+		sql.update("""
+				INSERT INTO notifications.push_delivery_claim
+				    (tenant_id,workspace_id,subscription_id,event_id,delivery_key,status,claim_token,lease_until,created_at,updated_at)
+				VALUES (:tenant,:workspace,:pushSubscription,:pushEvent,'fixture-v65','CLAIMED',:pushToken,
+				    now()+interval '5 minutes',now(),now())
+				""", ids);
+		sql.update("""
+				INSERT INTO notifications.push_delivery_attempt
+				    (id,tenant_id,workspace_id,subscription_id,event_id,event_type,status,provider_code,
+				     error,attempt_number,created_at)
+				VALUES (:pushAttempt,:tenant,:workspace,:pushSubscription,:pushEvent,'SALES_ORDER_CONFIRMED','RETRYABLE',
+				    'FIXTURE','historical details',1,now())
+				""", ids);
+	}
+
+	private static Map<String, java.util.List<Map<String, Object>>> pushDeliveryHistory(JdbcTemplate jdbc) {
+		return Map.of("claims", jdbc.queryForList("SELECT * FROM notifications.push_delivery_claim ORDER BY subscription_id,event_id"),
+				"attempts", jdbc.queryForList("SELECT * FROM notifications.push_delivery_attempt ORDER BY id"));
+	}
+
+	private static void assertPushDeliveryScope(String jdbcUrl, Map<String, UUID> ids, Map<String, UUID> other) throws Exception {
+		try (Connection runtime = DriverManager.getConnection(jdbcUrl, "nexa_runtime", RUNTIME_PASSWORD)) {
+			var scoped = new JdbcTemplate(new SingleConnectionDataSource(runtime, true));
+			assertThat(scoped.queryForList("SELECT id FROM notifications.push_delivery_attempt", UUID.class)).isEmpty();
+			assertThat(scoped.queryForList("SELECT subscription_id FROM notifications.push_delivery_claim", UUID.class)).isEmpty();
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					ids.get("tenant").toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM notifications.push_delivery_attempt", UUID.class))
+					.containsExactly(ids.get("pushAttempt"));
+			assertThat(scoped.queryForList("SELECT subscription_id FROM notifications.push_delivery_claim", UUID.class))
+					.containsExactly(ids.get("pushSubscription"));
+			assertThat(scoped.update("UPDATE notifications.push_delivery_claim SET lease_until=now() WHERE subscription_id=?",
+					other.get("pushSubscription"))).isZero();
+			assertSqlState("23503", () -> scoped.update("""
+					INSERT INTO notifications.push_delivery_claim
+					    (tenant_id,workspace_id,subscription_id,event_id,delivery_key,status,lease_until,created_at,updated_at)
+					VALUES (?,?,?,?,'foreign','CLAIMED',now(),now(),now())
+					""", ids.get("tenant"), ids.get("workspace"), other.get("pushSubscription"), UUID.randomUUID()));
+			assertSqlState("23505", () -> scoped.update("""
+					INSERT INTO notifications.push_delivery_attempt
+					    (id,tenant_id,workspace_id,subscription_id,event_id,event_type,status,provider_code,attempt_number,created_at)
+					VALUES (?,?,?,?,?,'SALES_ORDER_CONFIRMED','RETRYABLE','FIXTURE',1,now())
+					""", UUID.randomUUID(), ids.get("tenant"), ids.get("workspace"), ids.get("pushSubscription"), ids.get("pushEvent")));
+			scoped.queryForList("SELECT set_config('app.current_tenant_id',?,false), set_config('app.current_workspace_id',?,false)",
+					UUID.randomUUID().toString(), ids.get("workspace").toString());
+			assertThat(scoped.queryForList("SELECT id FROM notifications.push_delivery_attempt", UUID.class)).isEmpty();
 		}
 	}
 

@@ -221,7 +221,13 @@ these versions and capabilities:
   worker uses its existing restricted grants on the physical records, and
   interactive reads retain the existing SQL interface.
 
-Drain the old API before applying the candidate migrations through V64.
+- V65 normalizes commercial push delivery claims and attempts. The subscription
+  supplies Tenant and Workspace scope, the claim key is (subscription, event),
+  and attempts retain their unique sequence. The traceability worker uses
+  restricted columns on the physical records. Runtime projections preserve
+  the historical SQL interface.
+
+Drain the old API before applying the candidate migrations through V65.
 Validate the new binding before starting the candidate. V54 locks the lot and
 referencing tables while it builds and validates the replacement keys. V55
 locks the evidence tables and their parents while it validates their links.

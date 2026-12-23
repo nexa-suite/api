@@ -2,6 +2,7 @@ package com.nexa.api.notifications.infrastructure.persistence;
 
 import com.nexa.api.notifications.application.exception.NotificationOperationException;
 import com.nexa.api.notifications.application.port.out.PushSubscriptionPersistencePort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,8 +20,29 @@ import java.util.UUID;
 @Profile("!test")
 public class JdbcPushSubscriptionAdapter implements PushSubscriptionPersistencePort {
     private final JdbcTemplate jdbc;
+    private final boolean tenantDeliveryScope;
+    private final String claimRelation;
+    private final String attemptRelation;
+    private final String deliveryScope;
 
-    public JdbcPushSubscriptionAdapter(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    @Autowired
+    public JdbcPushSubscriptionAdapter(JdbcTemplate jdbc) { this(jdbc, false); }
+
+    public static JdbcPushSubscriptionAdapter forTenantDatabase(JdbcTemplate jdbc) {
+        return new JdbcPushSubscriptionAdapter(jdbc, true);
+    }
+
+    private JdbcPushSubscriptionAdapter(JdbcTemplate jdbc, boolean tenantDeliveryScope) {
+        this.jdbc = jdbc;
+        this.tenantDeliveryScope = tenantDeliveryScope;
+        claimRelation = tenantDeliveryScope ? "notifications.push_delivery_claim_record d" : "notifications.push_delivery_claim d";
+        attemptRelation = tenantDeliveryScope ? "notifications.push_delivery_attempt_record d" : "notifications.push_delivery_attempt d";
+        deliveryScope = tenantDeliveryScope
+                ? "exists (select 1 from notifications.push_subscription s "
+                    + "where s.id=d.subscription_id and s.tenant_id=? and s.workspace_id=?) "
+                    + "and d.subscription_id=? and d.event_id=?"
+                : "d.tenant_id=? and d.workspace_id=? and d.subscription_id=? and d.event_id=?";
+    }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -95,7 +117,15 @@ public class JdbcPushSubscriptionAdapter implements PushSubscriptionPersistenceP
         }
         UUID eventUuid = uuid(eventId);
         UUID claimToken = UUID.randomUUID();
-        int inserted = jdbc.update("""
+        int inserted = tenantDeliveryScope ? jdbc.update("""
+                insert into notifications.push_delivery_claim_record
+                    (subscription_id,event_id,delivery_key,status,claim_token,lease_until,created_at,updated_at)
+                select s.id,?,?,'CLAIMED',?,?,?,? from notifications.push_subscription s
+                where (s.tenant_id,s.workspace_id,s.id)=(?,?,?)
+                on conflict (subscription_id,event_id) do nothing
+                """, eventUuid, deliveryKey, claimToken, Timestamp.from(leaseUntil),
+                Timestamp.from(now), Timestamp.from(now), tenantId, workspaceId, subscriptionId)
+                : jdbc.update("""
                 insert into notifications.push_delivery_claim
                     (tenant_id,workspace_id,subscription_id,event_id,delivery_key,status,claim_token,lease_until,created_at,updated_at)
                 values (?,?,?,?,?,'CLAIMED',?,?,?,?)
@@ -103,30 +133,29 @@ public class JdbcPushSubscriptionAdapter implements PushSubscriptionPersistenceP
                 """, tenantId, workspaceId, subscriptionId, eventUuid, deliveryKey, claimToken,
                 Timestamp.from(leaseUntil), Timestamp.from(now), Timestamp.from(now));
 
-        ClaimState claim = jdbc.query("select status,claim_token,lease_until from notifications.push_delivery_claim "
-                        + "where tenant_id=? and workspace_id=? and subscription_id=? and event_id=? for update",
+        ClaimState claim = jdbc.query("select status,claim_token,lease_until from " + claimRelation + " where " + deliveryScope + " for update of d",
                 (rs, row) -> new ClaimState(rs.getString("status"), rs.getObject("claim_token", UUID.class),
                         rs.getTimestamp("lease_until") == null ? null : rs.getTimestamp("lease_until").toInstant()),
                 tenantId, workspaceId, subscriptionId, eventUuid).stream().findFirst()
                 .orElseThrow(() -> new NotificationOperationException("PUSH_DELIVERY_CLAIM_UNAVAILABLE", true));
 
-        Boolean sent = jdbc.queryForObject("select exists(select 1 from notifications.push_delivery_attempt where tenant_id=? and workspace_id=? and subscription_id=? and event_id=? and status='SENT')",
+        Boolean sent = jdbc.queryForObject("select exists(select 1 from " + attemptRelation + " where " + deliveryScope + " and d.status='SENT')",
                 Boolean.class, tenantId, workspaceId, subscriptionId, eventUuid);
         if (Boolean.TRUE.equals(sent)) {
-            jdbc.update("update notifications.push_delivery_claim set status='SENT',claim_token=null,lease_until=null,updated_at=? where tenant_id=? and workspace_id=? and subscription_id=? and event_id=? and status<>'SENT'",
+            jdbc.update("update " + claimRelation + " set status='SENT',claim_token=null,lease_until=null,updated_at=? where "
+                    + deliveryScope + " and d.status<>'SENT'",
                     Timestamp.from(now), tenantId, workspaceId, subscriptionId, eventUuid);
             return new DeliveryClaim(DeliveryClaimStatus.ALREADY_SENT, null, 0);
         }
         if ("SENT".equals(claim.status())) return new DeliveryClaim(DeliveryClaimStatus.ALREADY_SENT, null, 0);
         if ("DEAD_LETTER".equals(claim.status())) return new DeliveryClaim(DeliveryClaimStatus.DEAD_LETTER, null, 0);
 
-        Integer attempts = jdbc.queryForObject("select coalesce(max(attempt_number),0) from notifications.push_delivery_attempt "
-                        + "where tenant_id=? and workspace_id=? and subscription_id=? and event_id=?",
+        Integer attempts = jdbc.queryForObject("select coalesce(max(attempt_number),0) from " + attemptRelation + " where " + deliveryScope,
                 Integer.class, tenantId, workspaceId, subscriptionId, eventUuid);
         int nextAttempt = attempts + 1;
         if (attempts >= maxAttempts) {
-            jdbc.update("update notifications.push_delivery_claim set status='DEAD_LETTER',claim_token=null,lease_until=null,updated_at=? "
-                            + "where tenant_id=? and workspace_id=? and subscription_id=? and event_id=? and status='CLAIMED'",
+            jdbc.update("update " + claimRelation + " set status='DEAD_LETTER',claim_token=null,lease_until=null,updated_at=? where "
+                            + deliveryScope + " and d.status='CLAIMED'",
                     Timestamp.from(now), tenantId, workspaceId, subscriptionId, eventUuid);
             return new DeliveryClaim(DeliveryClaimStatus.DEAD_LETTER, null, 0);
         }
@@ -135,12 +164,9 @@ public class JdbcPushSubscriptionAdapter implements PushSubscriptionPersistenceP
             return new DeliveryClaim(DeliveryClaimStatus.BUSY, null, 0);
         }
 
-        int reclaimed = jdbc.update("""
-                update notifications.push_delivery_claim
-                   set status='CLAIMED',claim_token=?,lease_until=?,updated_at=?
-                 where tenant_id=? and workspace_id=? and subscription_id=? and event_id=?
-                   and status='CLAIMED'
-                """, claimToken, Timestamp.from(leaseUntil), Timestamp.from(now),
+        int reclaimed = jdbc.update("update " + claimRelation
+                + " set status='CLAIMED',claim_token=?,lease_until=?,updated_at=? where "
+                + deliveryScope + " and d.status='CLAIMED'", claimToken, Timestamp.from(leaseUntil), Timestamp.from(now),
                 tenantId, workspaceId, subscriptionId, eventUuid);
         return reclaimed == 1
                 ? new DeliveryClaim(DeliveryClaimStatus.CLAIMED, claimToken, nextAttempt)
@@ -159,8 +185,7 @@ public class JdbcPushSubscriptionAdapter implements PushSubscriptionPersistenceP
         }
         UUID eventUuid = uuid(attempt.eventId());
         lockDeliveryAttempt(attempt.tenantId(), attempt.workspaceId(), attempt.subscriptionId(), eventUuid);
-        ClaimState claim = jdbc.query("select status,claim_token,lease_until from notifications.push_delivery_claim "
-                        + "where tenant_id=? and workspace_id=? and subscription_id=? and event_id=? for update",
+        ClaimState claim = jdbc.query("select status,claim_token,lease_until from " + claimRelation + " where " + deliveryScope + " for update of d",
                 (rs, row) -> new ClaimState(rs.getString("status"), rs.getObject("claim_token", UUID.class),
                         rs.getTimestamp("lease_until") == null ? null : rs.getTimestamp("lease_until").toInstant()),
                 attempt.tenantId(), attempt.workspaceId(), attempt.subscriptionId(), eventUuid).stream().findFirst()
@@ -176,25 +201,31 @@ public class JdbcPushSubscriptionAdapter implements PushSubscriptionPersistenceP
             throw new NotificationOperationException("PUSH_DELIVERY_CLAIM_LOST", true);
         }
 
-        Integer completedAttempts = jdbc.queryForObject("select coalesce(max(attempt_number),0) "
-                        + "from notifications.push_delivery_attempt where tenant_id=? and workspace_id=? "
-                        + "and subscription_id=? and event_id=?",
+        Integer completedAttempts = jdbc.queryForObject("select coalesce(max(attempt_number),0) from " + attemptRelation + " where " + deliveryScope,
                 Integer.class, attempt.tenantId(), attempt.workspaceId(), attempt.subscriptionId(), eventUuid);
         if (completedAttempts + 1 != attemptNumber) {
             throw new NotificationOperationException("PUSH_DELIVERY_ATTEMPT_SEQUENCE_CHANGED", true);
         }
-        jdbc.update("insert into notifications.push_delivery_attempt(id,tenant_id,workspace_id,subscription_id,event_id,event_type,status,provider_code,error,attempt_number,created_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+        int written = tenantDeliveryScope ? jdbc.update("""
+                insert into notifications.push_delivery_attempt_record
+                    (id,subscription_id,event_id,event_type,status,provider_code,error,attempt_number,created_at)
+                select ?,s.id,?,?,?,?,?,?,? from notifications.push_subscription s
+                where (s.tenant_id,s.workspace_id,s.id)=(?,?,?)
+                """, UUID.randomUUID(), eventUuid, attempt.eventType(), attempt.status(), attempt.providerCode(),
+                attempt.error(), attemptNumber, Timestamp.from(attempt.now()),
+                attempt.tenantId(), attempt.workspaceId(), attempt.subscriptionId())
+                : jdbc.update("insert into notifications.push_delivery_attempt(id,tenant_id,workspace_id,subscription_id,event_id,event_type,status,provider_code,error,attempt_number,created_at) values (?,?,?,?,?,?,?,?,?,?,?)",
                 UUID.randomUUID(), attempt.tenantId(), attempt.workspaceId(), attempt.subscriptionId(), eventUuid,
                 attempt.eventType(), attempt.status(), attempt.providerCode(), attempt.error(), attemptNumber,
                 Timestamp.from(attempt.now()));
+        if (written != 1) throw new NotificationOperationException("PUSH_DELIVERY_CLAIM_LOST", true);
 
         boolean sent = "SENT".equals(attempt.status());
         boolean retryScheduled = !sent && retryable && attemptNumber < maxAttempts;
         String status = sent ? "SENT" : retryScheduled ? "CLAIMED" : "DEAD_LETTER";
         Timestamp nextLease = retryScheduled ? Timestamp.from(retryAt) : null;
-        int changed = jdbc.update("update notifications.push_delivery_claim set status=?,claim_token=null,lease_until=?,updated_at=? "
-                        + "where tenant_id=? and workspace_id=? and subscription_id=? and event_id=? "
-                        + "and status='CLAIMED' and claim_token=?",
+        int changed = jdbc.update("update " + claimRelation + " set status=?,claim_token=null,lease_until=?,updated_at=? where "
+                        + deliveryScope + " and d.status='CLAIMED' and d.claim_token=?",
                 status, nextLease, Timestamp.from(attempt.now()), attempt.tenantId(), attempt.workspaceId(),
                 attempt.subscriptionId(), eventUuid, claimToken);
         if (changed != 1) throw new NotificationOperationException("PUSH_DELIVERY_CLAIM_LOST", true);

@@ -124,7 +124,7 @@ class TenantPushDeliveryRetryStateIT extends NexaWorkflowIntegrationSupport {
     private PushSubscriptionPersistencePort.DeliveryClaim claim(UUID tenant, UUID workspace, UUID subscription,
             UUID event, Instant now, int maxAttempts) {
         return workerRouter.inTransaction(tenant, workspace, (tenantJdbc, ignored) ->
-                new JdbcPushSubscriptionAdapter(tenantJdbc).claimDelivery(tenant, workspace, subscription,
+                JdbcPushSubscriptionAdapter.forTenantDatabase(tenantJdbc).claimDelivery(tenant, workspace, subscription,
                         event.toString(), "push|" + event + "|" + subscription, maxAttempts, now,
                         now.plus(Duration.ofMinutes(10))));
     }
@@ -133,7 +133,7 @@ class TenantPushDeliveryRetryStateIT extends NexaWorkflowIntegrationSupport {
             PushSubscriptionPersistencePort.DeliveryAttempt attempt, UUID token, int attemptNumber,
             int maxAttempts, boolean retryable, Instant retryAt) {
         return workerRouter.inTransaction(tenant, workspace, (tenantJdbc, ignored) ->
-                new JdbcPushSubscriptionAdapter(tenantJdbc).completeDelivery(attempt, token, attemptNumber,
+                JdbcPushSubscriptionAdapter.forTenantDatabase(tenantJdbc).completeDelivery(attempt, token, attemptNumber,
                         maxAttempts, retryable, retryAt));
     }
 

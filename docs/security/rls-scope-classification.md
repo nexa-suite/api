@@ -111,5 +111,9 @@ V64 forces Payment-derived scope on attempts and events. The callback worker
 selects and inserts only the existing permitted columns of the normalized
 records; it cannot read event metadata or attempt failure detail. The runtime
 uses invoker-security compatibility views.
+V65 forces subscription-derived scope on commercial push claims and attempts.
+The traceability worker retains only its existing permissible columns on the
+physical records; the runtime uses invoker-security compatibility views.
+The central compatibility schema remains at V204.
 
 `RlsRuntimeDatabaseIsolationIT` verifies missing scope, wrong tenant, wrong workspace, guessed foreign UUID, pooled-connection cleanup, stale claim fencing, and non-owner/non-BYPASSRLS runtime identity when PostgreSQL is available. `ModernPostgresMigrationTests` verifies the v0.16 forced-policy inventory, `USING`, `WITH CHECK`, lease columns, financial snapshots, and fresh PostgreSQL 18 construction. V91 temporarily removes `FORCE` only for its owner-controlled transactional compatibility backfill, then restores it before commit; this requires real PostgreSQL execution for certification.

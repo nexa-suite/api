@@ -95,7 +95,9 @@ logistics.temperature_excursion	BC06	V91__fulfillment_financial_completion.sql:6
 logistics.temperature_reading	BC06	V19__create_logistics_tracking_and_evidence.sql:19 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 notifications.inbox_item	BC10	V36__create_business_commerce_foundations.sql:331 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 notifications.push_delivery_attempt	BC10	V94__native_push_subscription_foundation.sql:50 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+notifications.push_delivery_attempt_record	BC10	db/tenant-migration/V65__normalize_push_delivery_scope.sql:51 RENAME TO; owning subscription scope.
 notifications.push_delivery_claim	BC10	V100__mobile_v1_push_delivery_claim_fencing.sql:4 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
+notifications.push_delivery_claim_record	BC10	db/tenant-migration/V65__normalize_push_delivery_scope.sql:7 RENAME TO; owning subscription scope.
 notifications.push_subscription	BC10	V94__native_push_subscription_foundation.sql:4 CREATE TABLE; owner per accepted v0.19 schema/table ownership specification.
 notifications.push_subscription_command_idempotency	SHARED_TECHNICAL	V94__native_push_subscription_foundation.sql:34 CREATE TABLE; explicit shared technical idempotency table.
 payments.buyer_wallet_account	BC08	V148__buyer_wallet_ledger_and_reservations.sql:3 CREATE TABLE; tenant-local stored-funds account owned by BC08.

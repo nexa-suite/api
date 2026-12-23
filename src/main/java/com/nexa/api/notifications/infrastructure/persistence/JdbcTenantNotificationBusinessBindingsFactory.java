@@ -53,7 +53,7 @@ public final class JdbcTenantNotificationBusinessBindingsFactory
         JdbcNotificationInboxAdapter inbox = new JdbcNotificationInboxAdapter(jdbc, recipients);
         JdbcNotificationPreferenceAdapter preferences = new JdbcNotificationPreferenceAdapter(jdbc,
                 recipients.tenantId(), recipients.workspaceId());
-        JdbcPushSubscriptionAdapter subscriptions = new JdbcPushSubscriptionAdapter(jdbc);
+        JdbcPushSubscriptionAdapter subscriptions = JdbcPushSubscriptionAdapter.forTenantDatabase(jdbc);
         PushRoutingService pushRouting = new PushRoutingService(subscriptions, pushProvider, tenantTransactionManager,
                 pushRetryPolicy, new JdbcPushTransactionScopeGuard(jdbc), recipients.tenantId(),
                 recipients.workspaceId());

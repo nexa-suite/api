@@ -1190,7 +1190,7 @@ class MobileV1CoreContractsIT extends NexaWorkflowIntegrationSupport {
                 Set.of(membershipId(BUYER_EMAIL)));
         tenantTraceabilityWorkerRouter.inTransaction(tenant, workspace, (tenantSession, transactionManager) -> {
             PushRoutingService tenantPushRouting = new PushRoutingService(
-                    new JdbcPushSubscriptionAdapter(tenantSession), pushProvider, transactionManager,
+                    JdbcPushSubscriptionAdapter.forTenantDatabase(tenantSession), pushProvider, transactionManager,
                     new JdbcPushTransactionScopeGuard(tenantSession), tenant, workspace);
             tenantPushRouting.route(projection, "ORDER_STATUS", "Order confirmed", "Safe notification", "/sales-orders/1");
             return null;
